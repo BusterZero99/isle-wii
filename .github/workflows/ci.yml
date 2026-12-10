@@ -282,6 +282,8 @@ jobs:
           cp boot.dol dist/apps/isle/boot.dol
           cp ../packaging/wii/meta.xml dist/apps/isle/meta.xml
           cp ../packaging/wii/icon.png dist/apps/isle/icon.png
+          cd dist
+          zip -r isle-wii.zip apps boot.dol
 
       - name: Package (Vita)
         if: ${{ matrix.vita }}
@@ -315,6 +317,7 @@ jobs:
             build/dist/*.apk
             build/dist/*.vpk
             build/dist/*.dol
+            build/dist/*.zip
             build/dist/apps/isle/**
 
   freebsd:
