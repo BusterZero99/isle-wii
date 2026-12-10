@@ -7,6 +7,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
   pages: write
   id-token: write
 
@@ -37,6 +38,28 @@ jobs:
         uses: actions/upload-pages-artifact@v4
         with:
           path: installer
+
+      - name: Wait for GitHub Pages artifact
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          for attempt in 1 2 3 4 5 6; do
+            response=$(curl -fsS \
+              -H "Authorization: Bearer ${GITHUB_TOKEN}" \
+              -H "Accept: application/vnd.github+json" \
+              "https://api.github.com/repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/artifacts")
+
+            if echo "$response" | jq -e '.artifacts[] | select(.name == "github-pages" and .expired == false)' >/dev/null; then
+              echo "GitHub Pages artifact is available"
+              exit 0
+            fi
+
+            echo "GitHub Pages artifact is not available yet (attempt ${attempt}/6)"
+            sleep 5
+          done
+
+          echo "GitHub Pages artifact was not found for this run"
+          exit 1
 
       - name: Deploy to GitHub Pages
         id: deployment

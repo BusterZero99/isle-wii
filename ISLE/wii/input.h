@@ -4,7 +4,8 @@
 #include <SDL3/SDL.h>
 
 #ifdef __cplusplus
-extern "C" {
+extern "C"
+{
 	void WII_InputInit(void);
 	void WII_InputShutdown(void);
 	void WII_InputPoll(void);
