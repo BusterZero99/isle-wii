@@ -258,8 +258,8 @@
       <div class="msg" id="help-msg">
         <p><b>Need help?</b> If something does not work, a step is unclear, or your device is not listed, ask the isle-portable team and community.</p>
         <p>
-          <a href="https://github.com/isledecomp/isle-portable/discussions" target="_blank" rel="noopener">Ask a question or get help</a> (GitHub Discussions)<br>
-          <a href="https://github.com/isledecomp/isle-portable/issues" target="_blank" rel="noopener">Report a bug</a> (GitHub Issues)<br>
+          <a href="https://github.com/busterzero99/isle-wii/discussions" target="_blank" rel="noopener">Ask a question or get help</a> (GitHub Discussions)<br>
+          <a href="https://github.com/busterzero99/isle-wii/issues" target="_blank" rel="noopener">Report a bug</a> (GitHub Issues)<br>
           <a href="https://matrix.to/#/#isledecomp:matrix.org" target="_blank" rel="noopener">Chat with the community on Matrix</a>
         </p>
         <p class="small">Tip: press F1 at any time to open this window.</p>
@@ -274,12 +274,12 @@
 (function () {
   'use strict';
 
-  var REL = 'https://github.com/isledecomp/isle-portable/releases/download/continuous/';
+  var REL = 'https://github.com/busterzero99/isle-wii/releases/download/continuous/';
   var LINKS = {
-    releases: 'https://github.com/isledecomp/isle-portable/releases/tag/continuous',
-    issues: 'https://github.com/isledecomp/isle-portable/issues',
-    discussions: 'https://github.com/isledecomp/isle-portable/discussions',
-    docker: 'https://github.com/isledecomp/isle-portable/tree/master/docker/emscripten',
+    releases: 'https://github.com/busterzero99/isle-wii/releases/tag/continuous',
+    issues: 'https://github.com/busterzero99/isle-wii/issues',
+    discussions: 'https://github.com/busterzero99/isle-wii/discussions',
+    docker: 'https://github.com/busterzero99/isle-wii/tree/master/docker/emscripten',
     home: 'https://legoisland.org/',
     documentary: 'https://www.youtube.com/watch?v=bG55COe_f8I',
     pizza: 'https://isle.pizza/'
@@ -409,9 +409,9 @@
           body: '<p>Optional: on the <b>Configure</b> page you can choose the game version and language (English 1.0 or 1.1, plus other languages), the renderer and resolution, and your controls \u2014 keyboard and mouse, gamepad, or touch controls on phones and tablets.</p>' },
         { what: 'Installing for offline play:', path: 'Configure \u2192 Extras \u2192 Offline Play', optional: true,
           body: '<p>Optional: to play without an internet connection, open <b>Configure \u2192 Extras \u2192 Offline Play</b> and install the game files (about 550 MB) in your browser. You can also add isle.pizza to your home screen or install it as an app from your browser\u2019s menu.</p>' },
-        { what: 'Hosting it yourself (advanced):', path: 'ghcr.io/isledecomp/isle-portable-emscripten:master', optional: true,
+        { what: 'Hosting it yourself (advanced):', path: 'ghcr.io/busterzero99/isle-wii-emscripten:master', optional: true,
           body: '<p>Optional: run the web version on your own computer or server with your own game files using Docker:</p>' +
-                '<p><b>docker run -p 6931:6931 -v /path/to/cd:/assets <span class="nb">ghcr.io/isledecomp/isle-portable-emscripten:master</span></b></p>' +
+                '<p><b>docker run -p 6931:6931 -v /path/to/cd:/assets <span class="nb">ghcr.io/busterzero99/isle-wii-emscripten:master</span></b></p>' +
                 '<p>Then open <b>http://localhost:6931</b>. Replace /path/to/cd with the folder holding a copy of your disc. An HTTPS example with Docker Compose is in the ' + ext(LINKS.docker, 'repository') + '.</p>' }
       ]
     },
