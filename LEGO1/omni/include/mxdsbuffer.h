@@ -35,7 +35,7 @@ public:
 
 	MxResult AllocateBuffer(MxU32 p_bufferSize, Type p_mode);
 	MxResult SetBufferPointer(MxU8* p_buffer, MxU32 p_size);
-	MxResult FUN_100c67b0(
+	MxResult ProcessBuffer(
 		MxStreamController* p_controller,
 		MxDSAction* p_action,
 		MxDSStreamingAction** p_streamingAction
@@ -58,9 +58,9 @@ public:
 	MxU8 ReleaseRef(MxDSChunk*);
 	void AddRef(MxDSChunk* p_chunk);
 	MxResult CalcBytesRemaining(MxU8* p_data);
-	void FUN_100c6f80(MxU32 p_writeOffset);
-	MxU8* FUN_100c6fa0(MxU8* p_data);
-	MxResult FUN_100c7090(MxDSBuffer* p_buf);
+	void Seek(MxU32 p_writeOffset);
+	MxU8* FindNextChunk(MxU8* p_data);
+	MxResult CopyFrom(MxDSBuffer* p_buf);
 
 	static MxCore* ReadChunk(MxDSBuffer* p_buffer, MxU32* p_chunkData, MxU16 p_flags);
 	static MxResult Append(MxU8* p_buffer1, MxU8* p_buffer2);
@@ -69,7 +69,7 @@ public:
 	MxU8* GetBuffer() { return m_pBuffer; }
 
 	// FUNCTION: BETA10 0x10164240
-	undefined4 GetUnknown14() { return m_unk0x14; }
+	undefined4 GetStartOffset() { return m_startOffset; }
 
 	// FUNCTION: BETA10 0x10156420
 	MxBool HasRef() { return m_referenceCount != 0; }
@@ -83,8 +83,8 @@ public:
 	// FUNCTION: BETA10 0x101590d0
 	MxU32 GetBytesRemaining() { return m_bytesRemaining; }
 
-	void SetUnknown14(undefined4 p_unk0x14) { m_unk0x14 = p_unk0x14; }
-	void SetUnknown1c(undefined4 p_unk0x1c) { m_unk0x1c = p_unk0x1c; }
+	void SetStartOffset(undefined4 p_startOffset) { m_startOffset = p_startOffset; }
+	void SetEndOffset(undefined4 p_endOffset) { m_endOffset = p_endOffset; }
 
 	// FUNCTION: BETA10 0x10164260
 	void SetMode(Type p_mode) { m_mode = p_mode; }
@@ -113,9 +113,9 @@ private:
 	MxU8* m_pBuffer;                      // 0x08
 	MxU8* m_pIntoBuffer;                  // 0x0c
 	MxU8* m_pIntoBuffer2;                 // 0x10
-	undefined4 m_unk0x14;                 // 0x14
+	undefined4 m_startOffset;             // 0x14
 	undefined4 m_unk0x18;                 // 0x18
-	undefined4 m_unk0x1c;                 // 0x1c
+	undefined4 m_endOffset;               // 0x1c
 	MxU16 m_referenceCount;               // 0x20
 	Type m_mode;                          // 0x24
 	MxU32 m_writeOffset;                  // 0x28

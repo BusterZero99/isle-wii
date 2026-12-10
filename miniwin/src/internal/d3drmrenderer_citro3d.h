@@ -13,8 +13,8 @@ struct C3DTextureCacheEntry {
 	IDirect3DRMTexture* texture;
 	Uint32 version;
 	C3D_Tex c3dTex;
-	uint16_t width;
-	uint16_t height;
+	float uScale;
+	float vScale;
 };
 
 struct C3DMeshCacheEntry {
@@ -26,7 +26,7 @@ struct C3DMeshCacheEntry {
 
 class Citro3DRenderer : public Direct3DRMRenderer {
 public:
-	Citro3DRenderer(DWORD width, DWORD height);
+	Citro3DRenderer(DWORD width, DWORD height, DWORD msaaSamples);
 	~Citro3DRenderer() override;
 
 	void PushLights(const SceneLight* lightsArray, size_t count) override;
@@ -49,21 +49,22 @@ public:
 	void Clear(float r, float g, float b) override;
 	void Flip() override;
 	void Draw2DImage(Uint32 textureId, const SDL_Rect& srcRect, const SDL_Rect& dstRect, FColor color) override;
-	void Download(SDL_Surface* target) override;
+	void Download(SDL_Surface* target, const SDL_Rect& rect) override;
 	void SetDither(bool dither) override;
 
 private:
 	void AddTextureDestroyCallback(Uint32 id, IDirect3DRMTexture* texture);
 	void AddMeshDestroyCallback(Uint32 id, IDirect3DRMMesh* mesh);
 	void StartFrame();
+	int PixelScaleX() const { return m_topScreen ? 2 : 1; }
 
 	D3DRMMATRIX4D m_projection;
 	SDL_Surface* m_renderedImage;
 	C3D_RenderTarget* m_renderTarget;
 	std::vector<C3DTextureCacheEntry> m_textures;
 	std::vector<C3DMeshCacheEntry> m_meshs;
-	ViewportTransform m_viewportTransform;
 	std::vector<SceneLight> m_lights;
+	bool m_topScreen;
 };
 
 inline static void Citro3DRenderer_EnumDevice(LPD3DENUMDEVICESCALLBACK cb, void* ctx)

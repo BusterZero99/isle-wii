@@ -526,7 +526,9 @@ void Infocenter::ReadyWorld()
 		}
 
 		LegoAct2State* act2State = (LegoAct2State*) GameState()->GetState("LegoAct2State");
+#ifdef BETA10
 		assert(act2State);
+#endif
 		GameState()->FindLoadedAct();
 
 		if (act2State && act2State->GetState() == LegoAct2State::c_badEnding) {
@@ -572,7 +574,9 @@ void Infocenter::ReadyWorld()
 		}
 
 		Act3State* act3State = (Act3State*) GameState()->GetState("Act3State");
+#ifdef BETA10
 		assert(act3State);
+#endif
 		GameState()->FindLoadedAct();
 
 		if (act3State && act3State->GetState() == Act3State::e_badEnding) {
@@ -937,7 +941,7 @@ MxU8 Infocenter::HandleButtonUp(MxS32 p_x, MxS32 p_y)
 					}
 
 					InputManager()->DisableInputProcessing();
-					InputManager()->SetUnknown336(TRUE);
+					InputManager()->SetSpaceKeyEnabled(TRUE);
 				}
 			}
 			else {
@@ -1047,7 +1051,7 @@ MxU8 Infocenter::HandleControl(LegoControlManagerNotificationParam& p_param)
 						actionToPlay = (InfomainScript::Script) m_state->GetNextLeaveDialogue();
 						m_radio.Stop();
 						InputManager()->DisableInputProcessing();
-						InputManager()->SetUnknown336(TRUE);
+						InputManager()->SetSpaceKeyEnabled(TRUE);
 						break;
 					case LegoGameState::e_elevbott:
 					case LegoGameState::e_elevride:
@@ -1069,7 +1073,7 @@ MxU8 Infocenter::HandleControl(LegoControlManagerNotificationParam& p_param)
 								actionToPlay = (InfomainScript::Script) m_state->GetNextLeaveDialogue();
 								m_radio.Stop();
 								InputManager()->DisableInputProcessing();
-								InputManager()->SetUnknown336(TRUE);
+								InputManager()->SetSpaceKeyEnabled(TRUE);
 							}
 						}
 						break;
@@ -1081,14 +1085,14 @@ MxU8 Infocenter::HandleControl(LegoControlManagerNotificationParam& p_param)
 				m_destLocation = LegoGameState::e_act2main;
 				actionToPlay = (InfomainScript::Script) m_state->GetNextLeaveDialogue();
 				InputManager()->DisableInputProcessing();
-				InputManager()->SetUnknown336(TRUE);
+				InputManager()->SetSpaceKeyEnabled(TRUE);
 				break;
 			case LegoGameState::e_act3:
 				m_state->m_step = InfocenterState::e_selectedCharacterAndDestination;
 				m_destLocation = LegoGameState::e_act3script;
 				actionToPlay = (InfomainScript::Script) m_state->GetNextLeaveDialogue();
 				InputManager()->DisableInputProcessing();
-				InputManager()->SetUnknown336(TRUE);
+				InputManager()->SetSpaceKeyEnabled(TRUE);
 				break;
 			}
 			break;
@@ -1184,7 +1188,7 @@ MxLong Infocenter::HandleNotification0(MxNotificationParam& p_param)
 					m_state->m_step = InfocenterState::e_quiting;
 					PlayAction(InfomainScript::c_iic046in_RunAnim);
 					InputManager()->DisableInputProcessing();
-					InputManager()->SetUnknown336(TRUE);
+					InputManager()->SetSpaceKeyEnabled(TRUE);
 				}
 			}
 		}
@@ -1278,8 +1282,8 @@ void Infocenter::PlayCutscene(IntroScript::Script p_movieId, MxBool p_scale)
 	m_currentCutscene = p_movieId;
 
 	VideoManager()->EnableFullScreenMovie(TRUE, p_scale);
-	InputManager()->SetUnknown336(TRUE);
-	InputManager()->SetUnknown335(TRUE);
+	InputManager()->SetSpaceKeyEnabled(TRUE);
+	InputManager()->SetButtonDownAsSpace(TRUE);
 	SetAppCursor(e_cursorNone);
 	VideoManager()->GetDisplaySurface()->ClearScreen();
 
@@ -1301,7 +1305,7 @@ void Infocenter::StopCutscene()
 	}
 
 	VideoManager()->EnableFullScreenMovie(FALSE);
-	InputManager()->SetUnknown335(FALSE);
+	InputManager()->SetButtonDownAsSpace(FALSE);
 	SetAppCursor(e_cursorArrow);
 	Disable(FALSE, LegoOmni::c_disableInput | LegoOmni::c_disable3d | LegoOmni::c_clearScreen);
 }
@@ -1501,7 +1505,7 @@ void Infocenter::StartCredits()
 		i++;
 	} while (i < m_state->GetMaxNameLength());
 
-	VideoManager()->FUN_1007c520();
+	VideoManager()->Enter2DMode();
 	GetViewManager()->RemoveAll(NULL);
 
 	InvokeAction(Extra::e_opendisk, *g_creditsScript, CreditsScript::c_LegoCredits, NULL);
@@ -1514,7 +1518,7 @@ void Infocenter::StopCredits()
 	MxDSAction action;
 	action.SetObjectId(CreditsScript::c_LegoCredits);
 	action.SetAtomId(*g_creditsScript);
-	action.SetUnknown24(-2);
+	action.SetInstance(-2);
 	DeleteObject(action);
 }
 
@@ -1551,7 +1555,7 @@ void Infocenter::StopCurrentAction()
 		MxDSAction action;
 		action.SetObjectId(m_currentInfomainScript);
 		action.SetAtomId(*g_infomainScript);
-		action.SetUnknown24(-2);
+		action.SetInstance(-2);
 		DeleteObject(action);
 		m_currentInfomainScript = InfomainScript::c_noneInfomain;
 	}
@@ -1572,7 +1576,7 @@ void Infocenter::StopBookAnimation()
 	MxDSAction action;
 	action.SetObjectId(SndanimScript::c_BookWig_Flic);
 	action.SetAtomId(*g_sndAnimScript);
-	action.SetUnknown24(-2);
+	action.SetInstance(-2);
 	DeleteObject(action);
 }
 

@@ -243,7 +243,7 @@ void CalculateViewFromAnimation(LegoAnimPresenter* p_presenter)
 // FUNCTION: BETA10 0x100d3e50
 Extra::ActionType MatchActionString(const char* p_str)
 {
-	Extra::ActionType result = Extra::ActionType::e_unknown;
+	Extra::ActionType result = Extra::ActionType::e_unrecognized;
 
 	if (!SDL_strcasecmp("openram", p_str)) {
 		result = Extra::ActionType::e_openram;
@@ -310,7 +310,7 @@ void InvokeAction(Extra::ActionType p_actionId, const MxAtomId& p_pAtom, MxS32 p
 
 		break;
 	case Extra::ActionType::e_close:
-		action.SetUnknown24(-2);
+		action.SetInstance(-2);
 		DeleteObject(action);
 		Streamer()->Close(p_pAtom.GetInternal());
 		break;
@@ -324,7 +324,7 @@ void InvokeAction(Extra::ActionType p_actionId, const MxAtomId& p_pAtom, MxS32 p
 		break;
 	case Extra::ActionType::e_stop:
 		assert(p_streamId != DS_NOT_A_STREAM);
-		action.SetUnknown24(-2);
+		action.SetInstance(-2);
 
 		if (!RemoveFromCurrentWorld(p_pAtom, p_streamId)) {
 			DeleteObject(action);
@@ -669,9 +669,9 @@ void EnableAnimations(MxBool p_enable)
 		AnimationManager()->Resume();
 	}
 
-	AnimationManager()->FUN_1005f6d0(p_enable);
-	AnimationManager()->FUN_10060540(p_enable);
-	AnimationManager()->FUN_100604d0(p_enable);
+	AnimationManager()->SetExtrasEnabled(p_enable);
+	AnimationManager()->EnableAllAnimations(p_enable);
+	AnimationManager()->EnableAllCharacters(p_enable);
 }
 
 // FUNCTION: LEGO1 0x1003ef40

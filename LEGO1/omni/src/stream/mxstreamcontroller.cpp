@@ -39,7 +39,7 @@ MxStreamController::~MxStreamController()
 	}
 
 	MxDSObject* action;
-	while (m_unk0x3c.PopFront(action)) {
+	while (m_streamingActions.PopFront(action)) {
 		delete action;
 	}
 
@@ -62,9 +62,9 @@ MxStreamController::~MxStreamController()
 		m_unk0x2c = NULL;
 	}
 
-	while (!m_unk0x54.empty()) {
-		MxDSObject* object = m_unk0x54.front();
-		m_unk0x54.pop_front();
+	while (!m_pendingActions.empty()) {
+		MxDSObject* object = m_pendingActions.front();
+		m_pendingActions.pop_front();
 		delete object;
 	}
 }
@@ -127,24 +127,24 @@ MxResult MxStreamController::VTable0x24(MxDSAction* p_action)
 {
 	AUTOLOCK(m_criticalSection);
 	VTable0x30(p_action);
-	m_action0x60 = (MxDSAction*) m_unk0x54.FindAndErase(p_action);
+	m_action0x60 = (MxDSAction*) m_pendingActions.FindAndErase(p_action);
 
 	if (m_action0x60 == NULL) {
 		return FAILURE;
 	}
 	else {
-		p_action->SetUnknown24(m_action0x60->GetUnknown24());
+		p_action->SetInstance(m_action0x60->GetInstance());
 		p_action->SetObjectId(m_action0x60->GetObjectId());
-		return FUN_100c1f00(m_action0x60);
+		return SendDoneChunk(m_action0x60);
 	}
 }
 
 // FUNCTION: LEGO1 0x100c1800
 // FUNCTION: BETA10 0x1014ea36
-MxResult MxStreamController::FUN_100c1800(MxDSAction* p_action, MxU32 p_val)
+MxResult MxStreamController::AddNextActionDataStart(MxDSAction* p_action, MxU32 p_val)
 {
 	MxNextActionDataStart* dataActionStart =
-		new MxNextActionDataStart(p_action->GetObjectId(), p_action->GetUnknown24(), p_val);
+		new MxNextActionDataStart(p_action->GetObjectId(), p_action->GetInstance(), p_val);
 	if (dataActionStart == NULL) {
 		return FAILURE;
 	}
@@ -155,47 +155,47 @@ MxResult MxStreamController::FUN_100c1800(MxDSAction* p_action, MxU32 p_val)
 
 // FUNCTION: LEGO1 0x100c1a00
 // FUNCTION: BETA10 0x1014eb04
-MxResult MxStreamController::FUN_100c1a00(MxDSAction* p_action, MxU32 p_offset)
+MxResult MxStreamController::AddStreamingAction(MxDSAction* p_action, MxU32 p_offset)
 {
-	if (p_action->GetUnknown24() == -1) {
-		MxS16 newUnknown24 = -1;
+	if (p_action->GetInstance() == -1) {
+		MxS16 maxInstance = -1;
 		MxDSObjectList::iterator it;
 
 		// These loops might be a template function in the list classes
-		for (it = m_unk0x54.begin(); it != m_unk0x54.end(); it++) {
+		for (it = m_pendingActions.begin(); it != m_pendingActions.end(); it++) {
 			MxDSObject* action = *it;
 
 			if (action->GetObjectId() == p_action->GetObjectId()) {
-				newUnknown24 = Max(newUnknown24, action->GetUnknown24());
+				maxInstance = Max(maxInstance, action->GetInstance());
 			}
 		}
 
-		if (newUnknown24 == -1) {
+		if (maxInstance == -1) {
 			MxDSObject* action;
 
-			for (it = m_unk0x3c.begin(); it != m_unk0x3c.end(); it++) {
+			for (it = m_streamingActions.begin(); it != m_streamingActions.end(); it++) {
 				action = *it;
 
 				if (action->GetObjectId() == p_action->GetObjectId()) {
-					newUnknown24 = Max(newUnknown24, action->GetUnknown24());
+					maxInstance = Max(maxInstance, action->GetInstance());
 				}
 			}
 
-			if (newUnknown24 == -1) {
+			if (maxInstance == -1) {
 				for (MxDSSubscriberList::iterator it = m_subscribers.begin(); it != m_subscribers.end(); it++) {
 					MxDSSubscriber* subscriber = *it;
 
 					if (subscriber->GetObjectId() == p_action->GetObjectId()) {
-						newUnknown24 = Max(newUnknown24, subscriber->GetUnknown48());
+						maxInstance = Max(maxInstance, subscriber->GetInstance());
 					}
 				}
 			}
 		}
 
-		p_action->SetUnknown24(newUnknown24 + 1);
+		p_action->SetInstance(maxInstance + 1);
 	}
 	else {
-		if (m_unk0x3c.Find(p_action)) {
+		if (m_streamingActions.Find(p_action)) {
 			return FAILURE;
 		}
 	}
@@ -214,7 +214,7 @@ MxResult MxStreamController::FUN_100c1a00(MxDSAction* p_action, MxU32 p_offset)
 	MxLong time = Timer()->GetTime();
 	streamingAction->SetTimeStarted(time);
 
-	m_unk0x3c.PushBack(streamingAction);
+	m_streamingActions.PushBack(streamingAction);
 	return SUCCESS;
 }
 
@@ -224,12 +224,12 @@ MxResult MxStreamController::VTable0x2c(MxDSAction* p_action, MxU32 p_bufferval)
 {
 	AUTOLOCK(m_criticalSection);
 
-	if (FUN_100c1a00(p_action, p_bufferval) != SUCCESS) {
+	if (AddStreamingAction(p_action, p_bufferval) != SUCCESS) {
 		return FAILURE;
 	}
 
 	assert(m_provider);
-	return FUN_100c1800(p_action, (p_bufferval / m_provider->GetFileSize()) * m_provider->GetFileSize());
+	return AddNextActionDataStart(p_action, (p_bufferval / m_provider->GetFileSize()) * m_provider->GetFileSize());
 }
 
 // FUNCTION: LEGO1 0x100c1ce0
@@ -238,10 +238,10 @@ MxResult MxStreamController::VTable0x30(MxDSAction* p_action)
 {
 	AUTOLOCK(m_criticalSection);
 	MxResult result = FAILURE;
-	MxDSObject* action = m_unk0x3c.FindAndErase(p_action);
+	MxDSObject* action = m_streamingActions.FindAndErase(p_action);
 
 	if (action != NULL) {
-		MxNextActionDataStart* data = m_nextActionList.FindAndErase(action->GetObjectId(), action->GetUnknown24());
+		MxNextActionDataStart* data = m_nextActionList.FindAndErase(action->GetObjectId(), action->GetInstance());
 		delete action;
 		delete data;
 		result = SUCCESS;
@@ -261,22 +261,22 @@ MxResult MxStreamController::InsertActionToList54(MxDSAction* p_action)
 		return FAILURE;
 	}
 	else {
-		m_unk0x54.PushBack(action);
+		m_pendingActions.PushBack(action);
 		return SUCCESS;
 	}
 }
 
 // FUNCTION: LEGO1 0x100c1e70
 // FUNCTION: BETA10 0x1014f0a1
-MxPresenter* MxStreamController::FUN_100c1e70(MxDSAction& p_action)
+MxPresenter* MxStreamController::GetOriginPresenter(MxDSAction& p_action)
 {
 	AUTOLOCK(m_criticalSection);
 	MxPresenter* result = NULL;
 
 	if (p_action.GetObjectId() != -1) {
-		MxDSObject* action = m_unk0x3c.Find(&p_action);
+		MxDSObject* action = m_streamingActions.Find(&p_action);
 		if (action != NULL) {
-			result = action->GetUnknown28();
+			result = action->GetOriginPresenter();
 		}
 	}
 
@@ -285,7 +285,7 @@ MxPresenter* MxStreamController::FUN_100c1e70(MxDSAction& p_action)
 
 // FUNCTION: LEGO1 0x100c1f00
 // FUNCTION: BETA10 0x1014f162
-MxResult MxStreamController::FUN_100c1f00(MxDSAction* p_action)
+MxResult MxStreamController::SendDoneChunk(MxDSAction* p_action)
 {
 	AUTOLOCK(m_criticalSection);
 
@@ -299,7 +299,7 @@ MxResult MxStreamController::FUN_100c1f00(MxDSAction* p_action)
 	chunk->SetChunkFlags(DS_CHUNK_BIT3);
 	chunk->SetObjectId(objectId);
 
-	if (chunk->SendChunk(m_subscribers, FALSE, p_action->GetUnknown24()) != SUCCESS) {
+	if (chunk->SendChunk(m_subscribers, FALSE, p_action->GetInstance()) != SUCCESS) {
 		delete chunk;
 	}
 
@@ -309,7 +309,7 @@ MxResult MxStreamController::FUN_100c1f00(MxDSAction* p_action)
 		MxDSAction* action;
 
 		while (cursor.Next(action)) {
-			if (FUN_100c1f00(action) != SUCCESS) {
+			if (SendDoneChunk(action) != SUCCESS) {
 				return FAILURE;
 			}
 		}
@@ -322,7 +322,7 @@ MxResult MxStreamController::FUN_100c1f00(MxDSAction* p_action)
 // FUNCTION: BETA10 0x1014f37d
 MxNextActionDataStart* MxStreamController::FindNextActionDataStartFromStreamingAction(MxDSStreamingAction* p_action)
 {
-	return m_nextActionList.Find(p_action->GetObjectId(), p_action->GetUnknown24());
+	return m_nextActionList.Find(p_action->GetObjectId(), p_action->GetInstance());
 }
 
 // FUNCTION: LEGO1 0x100c20d0
@@ -335,7 +335,7 @@ MxBool MxStreamController::IsStoped(MxDSObject* p_obj)
 		MxTrace(
 			"Subscriber for action (stream %d, instance %d) from %s is still here.\n",
 			subscriber->GetObjectId(),
-			subscriber->GetUnknown48(),
+			subscriber->GetInstance(),
 			GetAtom().GetInternal()
 		);
 		return FALSE;
@@ -360,7 +360,7 @@ MxBool MxStreamController::IsStoped(MxDSObject* p_obj)
 MxNextActionDataStart* MxNextActionDataStartList::Find(MxU32 p_id, MxS16 p_value)
 {
 	for (iterator it = begin(); it != end(); it++) {
-		if (p_id == (*it)->GetObjectId() && p_value == (*it)->GetUnknown24()) {
+		if (p_id == (*it)->GetObjectId() && p_value == (*it)->GetInstance()) {
 			return *it;
 		}
 	}
@@ -375,7 +375,7 @@ MxNextActionDataStart* MxNextActionDataStartList::FindAndErase(MxU32 p_id, MxS16
 	MxNextActionDataStart* match = NULL;
 
 	for (iterator it = begin(); it != end(); it++) {
-		if (p_id == (*it)->GetObjectId() && (p_value == -2 || p_value == (*it)->GetUnknown24())) {
+		if (p_id == (*it)->GetObjectId() && (p_value == -2 || p_value == (*it)->GetInstance())) {
 			match = *it;
 			erase(it);
 			break;

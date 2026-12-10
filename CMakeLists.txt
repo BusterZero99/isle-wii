@@ -2,6 +2,10 @@ cmake_minimum_required(VERSION 3.25...4.0 FATAL_ERROR)
 
 project(isle LANGUAGES CXX C VERSION 0.1)
 
+if (CMAKE_VERSION VERSION_GREATER_EQUAL "4.5")
+  cmake_diagnostic(DEMOTE CMD_NON_TARGET_DIRECTIVE WARN)
+endif()
+
 if (IOS)
   set(CMAKE_XCODE_ATTRIBUTE_CODE_SIGNING_ALLOWED NO)
   set(CMAKE_OSX_DEPLOYMENT_TARGET "12.0")
@@ -904,7 +908,7 @@ if (ISLE_BUILD_CONFIG)
     # The static freetype and harfbuzz depend on each other and on brotli/bz2/graphite2,
     # which Qt's link interface does not carry; resolve them at the end of the link line
     string(APPEND CMAKE_CXX_STANDARD_LIBRARIES
-      " -Wl,--start-group -lfreetype -lharfbuzz -lgraphite2 -lbrotlidec -lbrotlicommon -lbz2 -Wl,--end-group -lrpcrt4"
+      " -Wl,--start-group -lfreetype -lharfbuzz -lgraphite2 -lbrotlidec -lbrotlicommon -lbz2 -Wl,--end-group -lrpcrt4 -lws2_32 -lcrypt32 -lbcrypt"
     )
   endif()
   find_package(Qt6 REQUIRED COMPONENTS Core Widgets)

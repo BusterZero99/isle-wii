@@ -177,7 +177,7 @@ void LegoOmni::Destroy()
 
 #ifdef BETA10
 // FUNCTION: BETA10 0x100d4e5e
-void EmptyFunction(int p_unknown)
+void EmptyFunction(int p_unused)
 {
 }
 #endif
@@ -508,7 +508,7 @@ void LegoOmni::DeleteObject(MxDSAction& p_dsAction)
 				m_currentWorld->Remove(entity);
 
 				if (entity->IsA("MxPresenter")) {
-					Streamer()->FUN_100b98f0(((MxPresenter*) entity)->GetAction());
+					Streamer()->CancelAction(((MxPresenter*) entity)->GetAction());
 					((MxPresenter*) entity)->EndAction();
 				}
 				else {
@@ -702,7 +702,7 @@ MxResult LegoOmni::Start(MxDSAction* p_dsAction)
 	// As of this commit, the operator is not inlined automatically.
 	this->m_action.SetAtomId(p_dsAction->GetAtomId());
 	this->m_action.SetObjectId(p_dsAction->GetObjectId());
-	this->m_action.SetUnknown24(p_dsAction->GetUnknown24());
+	this->m_action.SetInstance(p_dsAction->GetInstance());
 #endif
 	return result;
 }
@@ -752,4 +752,31 @@ void LegoOmni::Resume()
 void LegoOmni::LoadSiLoader()
 {
 	Extension<SiLoaderExt>::Call(SI::Load);
+}
+
+MxBool LegoOmni::IsWorldLoading()
+{
+	if (m_videoManager) {
+		MxPresenterListCursor presenterCursor(m_videoManager->GetPresenters());
+		MxPresenter* presenter;
+
+		while (presenterCursor.Next(presenter)) {
+			if (presenter->IsA("LegoWorldPresenter")) {
+				return TRUE;
+			}
+		}
+	}
+
+	if (m_worldList) {
+		LegoWorldListCursor worldCursor(m_worldList);
+		LegoWorld* world;
+
+		while (worldCursor.Next(world)) {
+			if (!world->GetWorldStarted()) {
+				return TRUE;
+			}
+		}
+	}
+
+	return FALSE;
 }

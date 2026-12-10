@@ -37,14 +37,14 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: 'Linux',               os: 'ubuntu-latest',  generator: 'Ninja',                 dx5: false, config: true,  linux: true, werror: true,   clang-tidy: true, build-assets: true }
+          - { name: 'Linux',               os: 'ubuntu-24.04',   generator: 'Ninja',                 dx5: false, config: true,  linux: true, werror: true,   clang-tidy: true, build-assets: true }
           - { name: 'MSVC (x86)',          os: 'windows-latest', generator: 'Ninja',                 dx5: true,  config: false, msvc: true,  werror: false,  clang-tidy: false,  vc-arch: 'amd64_x86' }
-          - { name: 'MSVC (x64)',          os: 'windows-latest', generator: 'Ninja',                 dx5: false, config: true,  msvc: true,  werror: false,  clang-tidy: false,   vc-arch: 'amd64' }
+          - { name: 'MSVC (x64)',          os: 'windows-latest', generator: 'Ninja',                 dx5: false, config: true,  msvc: true,  werror: false,  clang-tidy: false,   vc-arch: 'amd64', cmake-args: '-DQT_FORCE_CMP0156_TO_NEW=ON' }
           - { name: 'MSVC (arm64)',        os: 'windows-latest', generator: 'Ninja',                 dx5: false, config: false, msvc: true,  werror: false,  clang-tidy: false,  vc-arch: 'amd64_arm64' }
-          - { name: 'msys2 mingw64',       os: 'windows-latest', generator: 'Ninja',                 dx5: false, config: true,  mingw: true, werror: true,   clang-tidy: true,   msystem: 'mingw64', msys-env: 'mingw-w64-x86_64', shell: 'msys2 {0}' }
-          - { name: 'macOS',               os: 'macos-latest',   generator: 'Ninja',                 dx5: false, config: true,  brew: true,  qt-action: true, qt-version: '6.9.*', werror: true,   clang-tidy: false,  cmake-args: '-DCMAKE_OSX_DEPLOYMENT_TARGET=12.0' }
-          - { name: 'macOS (Intel)',       os: 'macos-15-intel', generator: 'Ninja',                 dx5: false, config: true,  brew: true,  qt-action: true, qt-version: '6.9.*', werror: true,   clang-tidy: false,  cmake-args: '-DCMAKE_OSX_DEPLOYMENT_TARGET=12.0' }
-          - { name: 'iOS',                 os: 'macos-15',       generator: 'Xcode',                 dx5: false, config: false, brew: true,  werror: true,   clang-tidy: false,  cmake-args: '-DCMAKE_SYSTEM_NAME=iOS', ios: true }
+          - { name: 'msys2 mingw64',       os: 'windows-latest', generator: 'Ninja',                 dx5: false, config: true,  mingw: true, werror: true,   clang-tidy: true,   msystem: 'ucrt64',  msys-env: 'mingw-w64-ucrt-x86_64', shell: 'msys2 {0}' }
+          - { name: 'macOS',               os: 'macos-latest',   generator: 'Ninja',                 dx5: false, config: true,  get-cmake: true,  qt-action: true, qt-version: '6.9.*', werror: true,   clang-tidy: false,  cmake-args: '-DCMAKE_OSX_DEPLOYMENT_TARGET=12.0' }
+          - { name: 'macOS (Intel)',       os: 'macos-15-intel', generator: 'Ninja',                 dx5: false, config: true,  get-cmake: true,  qt-action: true, qt-version: '6.9.*', werror: true,   clang-tidy: false,  cmake-args: '-DCMAKE_OSX_DEPLOYMENT_TARGET=12.0' }
+          - { name: 'iOS',                 os: 'macos-15',       generator: 'Xcode',                 dx5: false, config: false, get-cmake: true,  werror: true,   clang-tidy: false,  cmake-args: '-DCMAKE_SYSTEM_NAME=iOS', ios: true }
           - { name: 'Emscripten',          os: 'ubuntu-latest',  generator: 'Ninja',                 dx5: false, config: false, emsdk: true, werror: true,   clang-tidy: false,  cmake-wrapper: 'emcmake' }
           - { name: 'Nintendo 3DS',        os: 'ubuntu-latest',  generator: 'Ninja',                 dx5: false, config: false, n3ds: true,  werror: true,   clang-tidy: false,  container: 'devkitpro/devkitarm:latest', cmake-args: '-DCMAKE_TOOLCHAIN_FILE=/opt/devkitpro/cmake/3DS.cmake' }
           - { name: 'Nintendo Switch',     os: 'ubuntu-latest',  generator: 'Ninja',                 dx5: false, config: false, nx: true,    werror: true,   clang-tidy: false,  container: 'devkitpro/devkita64:latest', cmake-args: '-DCMAKE_TOOLCHAIN_FILE=/opt/devkitpro/cmake/Switch.cmake' }
@@ -96,13 +96,9 @@ jobs:
             libxcursor-dev libwayland-dev libxkbcommon-dev wayland-protocols libgl1-mesa-dev qt6-base-dev \
             libasound2-dev qt6-xdgdesktopportal-platformtheme libxss-dev libxtst-dev
 
-      - name: Install macOS dependencies (brew)
-        if: ${{ matrix.brew }}
-        run: |
-          brew update
-          brew uninstall cmake || true
-          brew install cmake ninja ${{ matrix.clang-tidy && 'llvm' || '' }} ${{ !matrix.qt-action && 'qt6' || '' }}
-          echo "LLVM_ROOT=$(brew --prefix llvm)/bin" >> $GITHUB_ENV
+      - name: Get CMake and Ninja (macOS)
+        if: ${{ matrix.get-cmake }}
+        uses: lukka/get-cmake@latest
       
       - name: Use latest Xcode
         if: ${{ matrix.ios }}
@@ -122,11 +118,19 @@ jobs:
       
       - name: Setup vitasdk
         if: ${{ matrix.vita }}
+        env:
+          VDPM_COMMIT: 29b0e4a85a87fd0da676c0b46b6c263add6364c2
+          VITASDK_CHANNEL: '2026.08'
+          VITASDK_CHANNEL_COMMIT: 9ad04ce7203b197c5e3fbaa4dc29e332d7360e66
         run: |
           git clone https://github.com/vitasdk/vdpm
           cd vdpm
+          git -c advice.detachedHead=false checkout "$VDPM_COMMIT"
+          curl -fsSLO "https://raw.githubusercontent.com/vitasdk/vitasdk.github.io/$VITASDK_CHANNEL_COMMIT/channels/$VITASDK_CHANNEL.json"
+          curl -fsSLO "https://raw.githubusercontent.com/vitasdk/vitasdk.github.io/$VITASDK_CHANNEL_COMMIT/channels/$VITASDK_CHANNEL.json.sig"
           export VITASDK=$HOME/vitasdk
           export VDPM_NONINTERACTIVE=1
+          export VITASDK_CHANNEL_MANIFEST="$PWD/$VITASDK_CHANNEL.json"
           ./bootstrap-vitasdk.sh
           "$VITASDK/bin/vdpm" install taihen
           echo "VITASDK=$VITASDK" >> $GITHUB_ENV
@@ -238,6 +242,21 @@ jobs:
             --output appimage && \
           mv *.AppImage dist/
 
+      - name: Check AppImage compatibility
+        if: ${{ matrix.linux }}
+        run: |
+          cd build/packaging/linux/appimage/AppDir/usr
+          glibc=$(find bin lib plugins -type f -exec objdump -T {} + 2>/dev/null | grep -o 'GLIBC_2\.[0-9]*' | sort -uV | tail -n 1)
+          echo "Highest glibc version required: $glibc"
+          if [ -z "$glibc" ] || [ "$(printf '%s\n%s\n' "$glibc" GLIBC_2.39 | sort -V | tail -n 1)" != GLIBC_2.39 ]; then
+            echo "The AppImage must not require a glibc newer than GLIBC_2.39"
+            exit 1
+          fi
+          if find bin lib plugins -type f -exec readelf -n {} + 2>/dev/null | grep -q 'ISA needed:.*x86-64-v[234]'; then
+            echo "The AppImage requires a CPU newer than baseline x86-64"
+            exit 1
+          fi
+
       - name: Package (3DS)
         if: ${{ matrix.n3ds }}
         run: |
@@ -344,6 +363,8 @@ jobs:
     container:
       image: ghcr.io/flathub-infra/flatpak-github-actions:kde-6.8
       options: --privileged
+      volumes:
+        - /var/lib/flatpak
 
     steps:
       - uses: actions/checkout@v6

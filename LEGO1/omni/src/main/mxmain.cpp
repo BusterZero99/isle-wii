@@ -194,7 +194,7 @@ void MxOmni::Destroy()
 	{
 		MxDSAction action;
 		action.SetObjectId(-1);
-		action.SetUnknown24(-2);
+		action.SetInstance(-2);
 		DeleteObject(action);
 	}
 
@@ -237,7 +237,7 @@ MxResult MxOmni::Start(MxDSAction* p_dsAction)
 {
 	MxResult result = FAILURE;
 	if (p_dsAction->GetAtomId().GetInternal() != NULL && p_dsAction->GetObjectId() != -1 && m_streamer != NULL) {
-		result = m_streamer->FUN_100b99b0(p_dsAction);
+		result = m_streamer->StartAction(p_dsAction);
 	}
 
 	return result;
@@ -262,9 +262,9 @@ MxResult MxOmni::CreatePresenter(MxStreamController* p_controller, MxDSAction& p
 
 	if (object) {
 		if (object->AddToManager() == SUCCESS) {
-			MxPresenter* sender = p_action.GetUnknown28();
+			MxPresenter* sender = p_action.GetOriginPresenter();
 			if (!sender) {
-				sender = p_controller->FUN_100c1e70(p_action);
+				sender = p_controller->GetOriginPresenter(p_action);
 			}
 
 			if (sender) {
@@ -353,10 +353,10 @@ MxLong MxOmni::HandleEndAction(MxParam& p_param)
 	MxStreamController* controller = Streamer()->GetOpenStream(action->GetAtomId().GetInternal());
 
 	if (controller != NULL) {
-		action = (MxDSAction*) controller->GetUnk0x54().Find(action);
+		action = (MxDSAction*) controller->GetPendingActions().Find(action);
 		if (action) {
 			if (ActionSourceEquals(action, "LegoLoopingAnimPresenter") == FALSE) {
-				delete controller->GetUnk0x54().FindAndErase(action);
+				delete controller->GetPendingActions().FindAndErase(action);
 			}
 		}
 	}
@@ -414,7 +414,7 @@ void MxOmni::SetSound3D(MxBool p_use3dSound)
 // FUNCTION: BETA10 0x101309f5
 MxBool MxOmni::DoesEntityExist(MxDSAction& p_dsAction)
 {
-	if (m_streamer->FUN_100b9b30(p_dsAction)) {
+	if (m_streamer->IsStoped(p_dsAction)) {
 		MxNotificationPtrList* notifications = m_notificationManager->GetQueue();
 
 		if (!notifications || notifications->size() == 0) {

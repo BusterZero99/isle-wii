@@ -17,7 +17,7 @@ MxDiskStreamController::MxDiskStreamController()
 {
 	m_unk0xc4 = FALSE;
 	m_unk0x70 = FALSE;
-	m_unk0x8c = 0;
+	m_activeBufferCount = 0;
 }
 
 // FUNCTION: LEGO1 0x100c7530
@@ -41,7 +41,7 @@ MxDiskStreamController::~MxDiskStreamController()
 	}
 
 	MxDSObject* object;
-	while (m_unk0x3c.PopFront(object)) {
+	while (m_streamingActions.PopFront(object)) {
 		delete object;
 	}
 
@@ -50,14 +50,14 @@ MxDiskStreamController::~MxDiskStreamController()
 		m_provider = NULL;
 	}
 
-	FUN_100c8720();
+	FlushPendingDeletes();
 
 	while (m_list0x80.PopFront(object)) {
-		FUN_100c7cb0((MxDSStreamingAction*) object);
+		DeleteStreamingAction((MxDSStreamingAction*) object);
 	}
 
 	while (m_list0x64.PopFront(object)) {
-		FUN_100c7cb0((MxDSStreamingAction*) object);
+		DeleteStreamingAction((MxDSStreamingAction*) object);
 	}
 
 	for (list<MxDSBuffer*>::iterator it = m_list0x74.begin(); it != m_list0x74.end(); it++) {
@@ -67,7 +67,7 @@ MxDiskStreamController::~MxDiskStreamController()
 	while (!m_list0x74.empty()) {
 		MxDSBuffer* buffer = m_list0x74.front();
 		m_list0x74.pop_front();
-		FUN_100c7ce0(buffer);
+		ReleaseBuffer(buffer);
 	}
 
 	TickleManager()->UnregisterClient(this);
@@ -112,7 +112,7 @@ MxResult MxDiskStreamController::VTable0x18(undefined4, undefined4)
 
 // FUNCTION: LEGO1 0x100c7890
 // FUNCTION: BETA10 0x101543bb
-MxResult MxDiskStreamController::FUN_100c7890(MxDSStreamingAction* p_action)
+MxResult MxDiskStreamController::AddRestartAction(MxDSStreamingAction* p_action)
 {
 	AUTOLOCK(m_criticalSection);
 	if (p_action == NULL) {
@@ -140,7 +140,7 @@ void MxDiskStreamController::FUN_100c7970()
 
 // FUNCTION: LEGO1 0x100c7980
 // FUNCTION: BETA10 0x10154848
-void MxDiskStreamController::FUN_100c7980()
+void MxDiskStreamController::StartPendingReads()
 {
 	MxDSBuffer* buffer;
 	MxDSStreamingAction* request = NULL;
@@ -149,7 +149,7 @@ void MxDiskStreamController::FUN_100c7980()
 		AUTOLOCK(m_criticalSection);
 		assert(m_provider);
 
-		if (m_unk0x3c.size() && m_unk0x8c < m_provider->GetStreamBuffersNum()) {
+		if (m_streamingActions.size() && m_activeBufferCount < m_provider->GetStreamBuffersNum()) {
 			buffer = new MxDSBuffer();
 			assert(buffer);
 
@@ -170,13 +170,13 @@ void MxDiskStreamController::FUN_100c7980()
 				return;
 			}
 
-			request->SetUnknowna0(buffer);
-			m_unk0x8c++;
+			request->SetReadBuffer(buffer);
+			m_activeBufferCount++;
 		}
 	}
 
 	if (request) {
-		((MxDiskStreamProvider*) m_provider)->FUN_100d1780(request);
+		((MxDiskStreamProvider*) m_provider)->QueueWork(request);
 	}
 }
 
@@ -191,7 +191,7 @@ MxDSStreamingAction* MxDiskStreamController::VTable0x28()
 	MxDSStreamingAction* request = NULL;
 	MxU32 filesize = m_provider->GetFileSize();
 
-	if (!m_unk0x3c.PopFront(oldAction)) {
+	if (!m_streamingActions.PopFront(oldAction)) {
 		goto done;
 	}
 
@@ -202,9 +202,9 @@ MxDSStreamingAction* MxDiskStreamController::VTable0x28()
 		goto done;
 	}
 
-	((MxDSStreamingAction*) oldAction)->SetUnknown94(request->GetBufferOffset() + filesize);
-	((MxDSStreamingAction*) oldAction)->SetBufferOffset(((MxDSStreamingAction*) oldAction)->GetUnknown94());
-	m_unk0x3c.PushBack(oldAction);
+	((MxDSStreamingAction*) oldAction)->SetCurrentOffset(request->GetBufferOffset() + filesize);
+	((MxDSStreamingAction*) oldAction)->SetBufferOffset(((MxDSStreamingAction*) oldAction)->GetCurrentOffset());
+	m_streamingActions.PushBack(oldAction);
 
 done:
 	return request;
@@ -222,7 +222,7 @@ MxResult MxDiskStreamController::VTable0x30(MxDSAction* p_action)
 		if (item == NULL) {
 			break;
 		}
-		FUN_100c7cb0(item);
+		DeleteStreamingAction(item);
 	}
 
 	while (TRUE) {
@@ -230,28 +230,28 @@ MxResult MxDiskStreamController::VTable0x30(MxDSAction* p_action)
 		if (item == NULL) {
 			break;
 		}
-		FUN_100c7cb0(item);
+		DeleteStreamingAction(item);
 	}
 
 	return result;
 }
 
 // FUNCTION: LEGO1 0x100c7cb0
-void MxDiskStreamController::FUN_100c7cb0(MxDSStreamingAction* p_action)
+void MxDiskStreamController::DeleteStreamingAction(MxDSStreamingAction* p_action)
 {
-	if (p_action->GetUnknowna0()) {
-		FUN_100c7ce0(p_action->GetUnknowna0());
+	if (p_action->GetReadBuffer()) {
+		ReleaseBuffer(p_action->GetReadBuffer());
 	}
-	p_action->SetUnknowna0(NULL);
+	p_action->SetReadBuffer(NULL);
 	delete p_action;
 }
 
 // FUNCTION: LEGO1 0x100c7ce0
-void MxDiskStreamController::FUN_100c7ce0(MxDSBuffer* p_buffer)
+void MxDiskStreamController::ReleaseBuffer(MxDSBuffer* p_buffer)
 {
 	switch (p_buffer->GetMode()) {
 	case MxDSBuffer::e_chunk:
-		m_unk0x8c--;
+		m_activeBufferCount--;
 	case MxDSBuffer::e_allocate:
 	case MxDSBuffer::e_unknown:
 		delete p_buffer;
@@ -260,18 +260,18 @@ void MxDiskStreamController::FUN_100c7ce0(MxDSBuffer* p_buffer)
 }
 
 // FUNCTION: LEGO1 0x100c7d10
-MxResult MxDiskStreamController::FUN_100c7d10()
+MxResult MxDiskStreamController::ProcessNextReadyAction()
 {
 	AUTOLOCK(m_criticalSection);
-	MxDSStreamingAction* action = FUN_100c7db0();
+	MxDSStreamingAction* action = FindNextReadyAction();
 
 	if (!action) {
 		return FAILURE;
 	}
 
-	if (FUN_100c8360(action) != SUCCESS) {
+	if (ProcessLoadedAction(action) != SUCCESS) {
 		VTable0x24(action);
-		FUN_100c7cb0(action);
+		DeleteStreamingAction(action);
 		return FAILURE;
 	}
 
@@ -280,7 +280,7 @@ MxResult MxDiskStreamController::FUN_100c7d10()
 
 // FUNCTION: LEGO1 0x100c7db0
 // FUNCTION: BETA10 0x101551d0
-MxDSStreamingAction* MxDiskStreamController::FUN_100c7db0()
+MxDSStreamingAction* MxDiskStreamController::FindNextReadyAction()
 {
 	AUTOLOCK(m_criticalSection);
 
@@ -291,7 +291,7 @@ MxDSStreamingAction* MxDiskStreamController::FUN_100c7db0()
 			MxDSStreamingAction* streamingAction = (MxDSStreamingAction*) *it2;
 
 			if (streamingAction->GetObjectId() == data->GetObjectId() &&
-				streamingAction->GetUnknown24() == data->GetUnknown24() &&
+				streamingAction->GetInstance() == data->GetInstance() &&
 				streamingAction->GetBufferOffset() == data->GetData()) {
 				m_nextActionList.erase(it);
 
@@ -309,7 +309,7 @@ MxDSStreamingAction* MxDiskStreamController::FUN_100c7db0()
 
 // FUNCTION: LEGO1 0x100c7f40
 // FUNCTION: BETA10 0x101553e0
-void MxDiskStreamController::FUN_100c7f40(MxDSStreamingAction* p_streamingaction)
+void MxDiskStreamController::AddLoadedAction(MxDSStreamingAction* p_streamingaction)
 {
 	AUTOLOCK(m_criticalSection);
 	if (p_streamingaction) {
@@ -326,14 +326,14 @@ MxResult MxDiskStreamController::VTable0x20(MxDSAction* p_action)
 
 	if (entry) {
 		MxDSStreamingAction* action = new MxDSStreamingAction(*p_action, 0);
-		action->SetUnknown28(entry->GetUnknown28());
+		action->SetOriginPresenter(entry->GetOriginPresenter());
 		action->SetNotificationObject(entry->GetNotificationObject());
 		action->SetOrigin(entry->GetOrigin());
-		action->SetUnknowna0(entry->GetUnknowna4());
+		action->SetReadBuffer(entry->GetPendingBuffer());
 
-		FUN_100c7f40(action);
+		AddLoadedAction(action);
 
-		if (VTable0x2c(p_action, entry->GetUnknown94()) != SUCCESS) {
+		if (VTable0x2c(p_action, entry->GetCurrentOffset()) != SUCCESS) {
 			return FAILURE;
 		}
 	}
@@ -347,7 +347,7 @@ MxResult MxDiskStreamController::VTable0x20(MxDSAction* p_action)
 }
 
 // FUNCTION: LEGO1 0x100c8120
-void MxDiskStreamController::FUN_100c8120(MxDSAction* p_action)
+void MxDiskStreamController::CancelAction(MxDSAction* p_action)
 {
 	VTable0x30(p_action);
 
@@ -356,7 +356,7 @@ void MxDiskStreamController::FUN_100c8120(MxDSAction* p_action)
 	}
 
 	while (TRUE) {
-		MxDSObject* found = m_unk0x54.FindAndErase(p_action);
+		MxDSObject* found = m_pendingActions.FindAndErase(p_action);
 		if (!found) {
 			break;
 		}
@@ -368,7 +368,7 @@ void MxDiskStreamController::FUN_100c8120(MxDSAction* p_action)
 MxResult MxDiskStreamController::VTable0x24(MxDSAction* p_action)
 {
 	AUTOLOCK(m_criticalSection);
-	if (m_unk0x54.Find(p_action) == NULL) {
+	if (m_pendingActions.Find(p_action) == NULL) {
 		if (VTable0x30(p_action) == SUCCESS) {
 			MxOmni::GetInstance()->NotifyCurrentEntity(
 				MxEndActionNotificationParam(c_notificationEndAction, NULL, p_action, TRUE)
@@ -391,7 +391,7 @@ MxResult MxDiskStreamController::VTable0x24(MxDSAction* p_action)
 		MxStreamController::VTable0x24(&action);
 	} while (m_action0x60 != NULL);
 
-	if (m_unk0x3c.empty()) {
+	if (m_streamingActions.empty()) {
 		m_unk0x70 = FALSE;
 		m_unk0xc4 = FALSE;
 	}
@@ -400,22 +400,22 @@ MxResult MxDiskStreamController::VTable0x24(MxDSAction* p_action)
 }
 
 // FUNCTION: LEGO1 0x100c8360
-MxResult MxDiskStreamController::FUN_100c8360(MxDSStreamingAction* p_action)
+MxResult MxDiskStreamController::ProcessLoadedAction(MxDSStreamingAction* p_action)
 {
 	AUTOLOCK(m_criticalSection);
-	MxDSBuffer* buffer = p_action->GetUnknowna0();
+	MxDSBuffer* buffer = p_action->GetReadBuffer();
 	MxDSStreamingAction* action2 = (MxDSStreamingAction*) m_list0x90.FindAndErase(p_action);
-	buffer->FUN_100c6f80(p_action->GetUnknown94() - p_action->GetBufferOffset());
-	buffer->FUN_100c67b0(this, p_action, &action2);
+	buffer->Seek(p_action->GetCurrentOffset() - p_action->GetBufferOffset());
+	buffer->ProcessBuffer(this, p_action, &action2);
 
 	if (buffer->GetRefCount()) {
-		p_action->SetUnknowna0(NULL);
+		p_action->SetReadBuffer(NULL);
 		InsertToList74(buffer);
 	}
 
 	if (action2) {
-		if (action2->GetUnknowna0() == NULL) {
-			FUN_100c7cb0(action2);
+		if (action2->GetReadBuffer() == NULL) {
+			DeleteStreamingAction(action2);
 		}
 		else {
 			if (action2->GetObjectId() == -1) {
@@ -426,7 +426,7 @@ MxResult MxDiskStreamController::FUN_100c8360(MxDSStreamingAction* p_action)
 		}
 	}
 
-	FUN_100c7cb0(p_action);
+	DeleteStreamingAction(p_action);
 	return SUCCESS;
 }
 
@@ -440,14 +440,14 @@ void MxDiskStreamController::InsertToList74(MxDSBuffer* p_buffer)
 
 // FUNCTION: LEGO1 0x100c8540
 // FUNCTION: BETA10 0x10155a8c
-void MxDiskStreamController::FUN_100c8540()
+void MxDiskStreamController::ReleaseUnreferencedBuffers()
 {
 	AUTOLOCK(m_criticalSection);
 	for (list<MxDSBuffer*>::iterator it = m_list0x74.begin(); it != m_list0x74.end();) {
 		MxDSBuffer* buf = *it;
 		if (buf->GetRefCount() == 0) {
 			m_list0x74.erase(it++);
-			FUN_100c7ce0(buf);
+			ReleaseBuffer(buf);
 		}
 		else {
 			it++;
@@ -458,7 +458,7 @@ void MxDiskStreamController::FUN_100c8540()
 		while (!m_list0x64.empty()) {
 			MxDSStreamingAction* action = (MxDSStreamingAction*) m_list0x64.front();
 			m_list0x64.pop_front();
-			FUN_100c7cb0(action);
+			DeleteStreamingAction(action);
 		}
 	}
 }
@@ -468,28 +468,28 @@ void MxDiskStreamController::FUN_100c8540()
 MxResult MxDiskStreamController::Tickle()
 {
 	if (m_unk0xc4) {
-		FUN_100c7d10();
+		ProcessNextReadyAction();
 	}
 
-	FUN_100c8540();
-	FUN_100c8720();
+	ReleaseUnreferencedBuffers();
+	FlushPendingDeletes();
 
 	if (m_unk0x70) {
-		FUN_100c7980();
+		StartPendingReads();
 	}
 
 	return SUCCESS;
 }
 
 // FUNCTION: LEGO1 0x100c8670
-void MxDiskStreamController::FUN_100c8670(MxDSStreamingAction* p_streamingAction)
+void MxDiskStreamController::AddPendingDelete(MxDSStreamingAction* p_streamingAction)
 {
 	AUTOLOCK(m_critical9c);
 	m_list0xb8.push_back(p_streamingAction);
 }
 
 // FUNCTION: LEGO1 0x100c8720
-void MxDiskStreamController::FUN_100c8720()
+void MxDiskStreamController::FlushPendingDeletes()
 {
 	AUTOLOCK(m_critical9c);
 
@@ -497,6 +497,6 @@ void MxDiskStreamController::FUN_100c8720()
 	while (!m_list0xb8.empty()) {
 		action = (MxDSStreamingAction*) m_list0xb8.front();
 		m_list0xb8.pop_front();
-		FUN_100c7cb0(action);
+		DeleteStreamingAction(action);
 	}
 }

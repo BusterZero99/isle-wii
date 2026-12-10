@@ -41,22 +41,22 @@ MxResult MxRAMStreamController::VTable0x20(MxDSAction* p_action)
 	MxS32 unk0x24 = 0;
 	MxResult result = FAILURE;
 
-	if (p_action->GetUnknown24() == -1) {
-		p_action->SetUnknown24(-3);
-		MxDSObject* action = m_unk0x54.Find(p_action);
+	if (p_action->GetInstance() == -1) {
+		p_action->SetInstance(-3);
+		MxDSObject* action = m_pendingActions.Find(p_action);
 		if (action != NULL) {
-			unk0x24 = action->GetUnknown24() + 1;
+			unk0x24 = action->GetInstance() + 1;
 		}
-		p_action->SetUnknown24(unk0x24);
+		p_action->SetInstance(unk0x24);
 	}
 	else {
-		if (m_unk0x54.Find(p_action)) {
+		if (m_pendingActions.Find(p_action)) {
 			return FAILURE;
 		}
 	}
 
 	if (MxStreamController::VTable0x20(p_action) == SUCCESS) {
-		MxDSStreamingAction* action = (MxDSStreamingAction*) m_unk0x3c.Find(p_action);
+		MxDSStreamingAction* action = (MxDSStreamingAction*) m_streamingActions.Find(p_action);
 		MxDSStreamingAction streamingaction(*action);
 		result = DeserializeObject(streamingaction);
 	}
@@ -86,10 +86,10 @@ MxResult MxRAMStreamController::DeserializeObject(MxDSStreamingAction& p_action)
 	MxDSStreamingAction* value = NULL;
 
 	do {
-		m_buffer.FUN_100c6f80(p_action.GetUnknown94());
+		m_buffer.Seek(p_action.GetCurrentOffset());
 		// Probably not MxResult, see below
-		result = m_buffer.FUN_100c67b0(this, &p_action, &value);
-	} while (m_unk0x3c.Find(&p_action) != NULL);
+		result = m_buffer.ProcessBuffer(this, &p_action, &value);
+	} while (m_streamingActions.Find(&p_action) != NULL);
 
 	return result == SUCCESS ? SUCCESS : FAILURE;
 }

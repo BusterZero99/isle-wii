@@ -44,10 +44,10 @@ public:
 	}
 
 	MxResult WaitForWorkToComplete();
-	MxResult FUN_100d1780(MxDSStreamingAction* p_action);
+	MxResult QueueWork(MxDSStreamingAction* p_action);
 	void PerformWork();
-	static MxBool FUN_100d1af0(MxDSStreamingAction* p_action);
-	MxResult FUN_100d1b20(MxDSStreamingAction* p_action);
+	static MxBool CanStartWork(MxDSStreamingAction* p_action);
+	MxResult ProcessBufferedData(MxDSStreamingAction* p_action);
 
 	MxResult SetResourceToGet(MxStreamController* p_resource) override; // vtable+0x14
 	MxU32 GetFileSize() override;                                       // vtable+0x18
@@ -60,7 +60,7 @@ private:
 	MxDiskStreamProviderThread m_thread; // 0x10
 	MxSemaphore m_busySemaphore;         // 0x2c
 	MxBool m_remainingWork;              // 0x34
-	MxBool m_unk0x35;                    // 0x35
+	MxBool m_workQueued;                 // 0x35
 	MxCriticalSection m_criticalSection; // 0x38
 	MxDSObjectList m_list;               // 0x54
 };

@@ -6,8 +6,60 @@
 #include "miniwin.h"
 #include "vshader_shbin.h"
 
+#include <algorithm>
 #include <cstring>
 #include <vector>
+
+extern "C"
+{
+	extern char* fake_heap_start;
+	extern char* fake_heap_end;
+	extern u32 __ctru_heap;
+	extern u32 __ctru_heap_size;
+	extern u32 __ctru_linear_heap;
+	extern u32 __ctru_linear_heap_size;
+
+	void __system_allocateHeaps()
+	{
+		Handle reslimit = 0;
+		if (R_FAILED(svcGetResourceLimit(&reslimit, CUR_PROCESS_HANDLE))) {
+			svcBreak(USERBREAK_PANIC);
+		}
+
+		s64 maxCommit = 0;
+		s64 currentCommit = 0;
+		ResourceLimitType reslimitType = RESLIMIT_COMMIT;
+		svcGetResourceLimitLimitValues(&maxCommit, reslimit, &reslimitType, 1);
+		svcGetResourceLimitCurrentValues(&currentCommit, reslimit, &reslimitType, 1);
+		svcCloseHandle(reslimit);
+
+		const u32 minLinearHeapSize = 24 * 1024 * 1024;
+		u32 remaining = (u32) (maxCommit - currentCommit) & ~0xFFF;
+		if (remaining < minLinearHeapSize) {
+			svcBreak(USERBREAK_PANIC);
+		}
+
+		__ctru_heap_size = std::min<u32>(remaining - minLinearHeapSize, OS_HEAP_AREA_END - OS_HEAP_AREA_BEGIN);
+		__ctru_linear_heap_size = remaining - __ctru_heap_size;
+
+		Result rc =
+			svcControlMemory(&__ctru_heap, OS_HEAP_AREA_BEGIN, 0, __ctru_heap_size, MEMOP_ALLOC, MEMPERM_READWRITE);
+		if (R_FAILED(rc)) {
+			svcBreak(USERBREAK_PANIC);
+		}
+
+		rc =
+			svcControlMemory(&__ctru_linear_heap, 0, 0, __ctru_linear_heap_size, MEMOP_ALLOC_LINEAR, MEMPERM_READWRITE);
+		if (R_FAILED(rc)) {
+			svcBreak(USERBREAK_PANIC);
+		}
+
+		mappableInit(OS_MAP_AREA_BEGIN, OS_MAP_AREA_END);
+
+		fake_heap_start = (char*) __ctru_heap;
+		fake_heap_end = fake_heap_start + __ctru_heap_size;
+	}
+}
 
 static bool g_rendering = false;
 
@@ -66,25 +118,53 @@ static int uLoc_lightVec;
 static int uLoc_lightClr;
 static int uLoc_shininess;
 
-Citro3DRenderer::Citro3DRenderer(DWORD width, DWORD height)
+static bool IsWideModeSupported()
 {
-	m_width = 320;
-	m_height = 240;
+	u8 model = CFG_MODEL_2DS;
+	if (R_SUCCEEDED(cfguInit())) {
+		CFGU_GetSystemModel(&model);
+		cfguExit();
+	}
+	return model != CFG_MODEL_2DS;
+}
+
+Citro3DRenderer::Citro3DRenderer(DWORD width, DWORD height, DWORD msaaSamples)
+{
+	m_topScreen = SDL_GetBooleanProperty(SDL_GetGlobalProperties(), MINIWIN_PROP_N3DS_TOP_SCREEN_BOOLEAN, true) &&
+				  IsWideModeSupported();
+	m_width = m_topScreen ? GSP_SCREEN_HEIGHT_TOP : GSP_SCREEN_HEIGHT_BOTTOM;
+	m_height = GSP_SCREEN_WIDTH;
 	m_virtualWidth = width;
 	m_virtualHeight = height;
 
-	gfxSetScreenFormat(GFX_BOTTOM, GSP_BGR8_OES);
-	consoleInit(GFX_TOP, nullptr);
-	C3D_Init(C3D_DEFAULT_CMDBUF_SIZE);
+	gfxScreen_t screen = m_topScreen ? GFX_TOP : GFX_BOTTOM;
+	gfxSetWide(m_topScreen);
+	gfxSetScreenFormat(screen, GSP_BGR8_OES);
+	consoleInit(m_topScreen ? GFX_BOTTOM : GFX_TOP, nullptr);
+	C3D_Init(C3D_DEFAULT_CMDBUF_SIZE * 2);
 
-	m_renderTarget = C3D_RenderTargetCreate(m_height, m_width, GPU_RB_RGBA8, GPU_RB_DEPTH24_STENCIL8);
+	int rows = m_height;
+	int columns = m_width * PixelScaleX();
+	GX_TRANSFER_SCALE scaling = GX_TRANSFER_SCALE_NO;
+	if (msaaSamples > 1) {
+		rows *= 2;
+		if (m_topScreen) {
+			scaling = GX_TRANSFER_SCALE_X;
+		}
+		else {
+			columns *= 2;
+			scaling = GX_TRANSFER_SCALE_XY;
+		}
+	}
+
+	m_renderTarget = C3D_RenderTargetCreate(rows, columns, GPU_RB_RGBA8, GPU_RB_DEPTH24_STENCIL8);
 	C3D_RenderTargetSetOutput(
 		m_renderTarget,
-		GFX_BOTTOM,
+		screen,
 		GFX_LEFT,
 		GX_TRANSFER_FLIP_VERT(0) | GX_TRANSFER_OUT_TILED(0) | GX_TRANSFER_RAW_COPY(0) |
 			GX_TRANSFER_IN_FORMAT(GX_TRANSFER_FMT_RGBA8) | GX_TRANSFER_OUT_FORMAT(GX_TRANSFER_FMT_RGB8) |
-			GX_TRANSFER_SCALING(GX_TRANSFER_SCALE_NO)
+			GX_TRANSFER_SCALING(scaling)
 	);
 
 	vshader_dvlb = DVLB_ParseFile((u32*) vshader_shbin, vshader_shbin_size);
@@ -159,93 +239,113 @@ void Citro3DRenderer::AddTextureDestroyCallback(Uint32 id, IDirect3DRMTexture* t
 
 static int NearestPowerOfTwoClamp(int val)
 {
-	static const int sizes[] = {8, 16, 32, 64, 128, 256, 512};
+	static const int sizes[] = {8, 16, 32, 64, 128, 256, 512, 1024};
 	for (int size : sizes) {
 		if (val <= size) {
 			return size;
 		}
 	}
-	return 512;
+	return 1024;
 }
 
-static SDL_Surface* ConvertAndResizeSurface(SDL_Surface* original, bool isUI, float scaleX, float scaleY)
+static void EncodeTextureRows(const u8* src, int srcPitch, u8* dst, int width, int height, int firstRow, int numRows)
 {
-	if (!isUI) {
-		return SDL_ConvertSurface(original, SDL_PIXELFORMAT_RGBA8888);
-	}
-
-	scaleX = std::min(scaleX, 1.0f);
-	scaleY = std::min(scaleY, 1.0f);
-
-	int scaledW = static_cast<int>(original->w * scaleX);
-	int scaledH = static_cast<int>(original->h * scaleY);
-
-	int paddedW = NearestPowerOfTwoClamp(scaledW);
-	int paddedH = NearestPowerOfTwoClamp(scaledH);
-
-	SDL_Surface* padded = SDL_CreateSurface(paddedW, paddedH, SDL_PIXELFORMAT_RGBA8888);
-	if (!padded) {
-		return nullptr;
-	}
-
-	if (scaleX == 1.0f && scaleY == 1.0f) {
-		SDL_BlitSurface(original, nullptr, padded, nullptr);
-	}
-	else {
-		SDL_ScaleMode scaleMode = (scaleX >= 1.0f && scaleY >= 1.0f) ? SDL_SCALEMODE_NEAREST : SDL_SCALEMODE_LINEAR;
-		SDL_Rect dstRect = {0, 0, scaledW, scaledH};
-		SDL_BlitSurfaceScaled(original, nullptr, padded, &dstRect, scaleMode);
-	}
-
-	return padded;
-}
-
-static void EncodeTextureLayout(const u8* src, u8* dst, int width, int height)
-{
-	const int tileSize = 8;
-	const int bytesPerPixel = 4;
-
-	int tilesPerRow = (width + tileSize - 1) / tileSize;
-
 	static const uint8_t mortonLUT[64] = {0,  1,  4,  5,  16, 17, 20, 21, 2,  3,  6,  7,  18, 19, 22, 23,
 										  8,  9,  12, 13, 24, 25, 28, 29, 10, 11, 14, 15, 26, 27, 30, 31,
 										  32, 33, 36, 37, 48, 49, 52, 53, 34, 35, 38, 39, 50, 51, 54, 55,
 										  40, 41, 44, 45, 56, 57, 60, 61, 42, 43, 46, 47, 58, 59, 62, 63};
 
-	for (int tileY = 0; tileY < height; tileY += tileSize) {
-		for (int tileX = 0; tileX < width; tileX += tileSize) {
-			int tileIndex = (tileY / tileSize) * tilesPerRow + (tileX / tileSize);
-			tileIndex *= tileSize * tileSize;
+	int tilesPerRow = width / 8;
 
-			for (int y = 0; y < tileSize; ++y) {
-				for (int x = 0; x < tileSize; ++x) {
-					int srcX = tileX + x;
-					int srcY = tileY + y;
+	for (int row = 0; row < numRows; ++row) {
+		int y = height - 1 - (firstRow + row);
+		const u32* srcRow = (const u32*) (src + row * srcPitch);
+		u32* dstTiles = (u32*) dst + (y / 8) * tilesPerRow * 64;
+		const uint8_t* morton = &mortonLUT[(y % 8) * 8];
 
-					if (srcX >= width || srcY >= height) {
-						continue;
-					}
-
-					int morton = mortonLUT[y * tileSize + x];
-					int dstIndex = (tileIndex + morton) * bytesPerPixel;
-					int srcIndex = ((height - 1 - srcY) * width + srcX);
-
-					*(u32*) &dst[dstIndex] = ((u32*) src)[srcIndex];
-				}
-			}
+		for (int x = 0; x < width; ++x) {
+			dstTiles[(x / 8) * 64 + morton[x % 8]] = srcRow[x];
 		}
 	}
 }
 
-static bool ConvertAndUploadTexture(C3D_Tex* tex, SDL_Surface* originalSurface, bool isUI, float scaleX, float scaleY)
+static bool EncodeScaledSurface(
+	SDL_Surface* original,
+	float scaleX,
+	float scaleY,
+	int scaledW,
+	int scaledH,
+	u8* dst,
+	int width,
+	int height
+)
 {
-	SDL_Surface* resized = ConvertAndResizeSurface(originalSurface, isUI, scaleX, scaleY);
-	if (!resized) {
+	const int bandRows = 32;
+
+	SDL_Surface* band = SDL_CreateSurface(width, bandRows, SDL_PIXELFORMAT_RGBA8888);
+	if (!band) {
 		return false;
 	}
 
-	int width = resized->w;
-	int height = resized->h;
+	memset(dst, 0, width * height * 4);
+
+	bool unscaled = scaleX == 1.0f && scaleY == 1.0f;
+	SDL_ScaleMode scaleMode = (scaleX >= 1.0f && scaleY >= 1.0f) ? SDL_SCALEMODE_NEAREST : SDL_SCALEMODE_LINEAR;
+	int rows = std::min(scaledH, height);
+
+	for (int y = 0; y < rows; y += bandRows) {
+		int numRows = std::min(bandRows, rows - y);
+		SDL_FillSurfaceRect(band, nullptr, 0);
+
+		if (unscaled) {
+			SDL_Rect srcRect = {0, y, original->w, numRows};
+			SDL_BlitSurface(original, &srcRect, band, nullptr);
+		}
+		else {
+			int srcY = y * original->h / scaledH;
+			SDL_Rect srcRect = {0, srcY, original->w, (y + numRows) * original->h / scaledH - srcY};
+			SDL_Rect dstRect = {0, 0, scaledW, numRows};
+			SDL_BlitSurfaceScaled(original, &srcRect, band, &dstRect, scaleMode);
+		}
+
+		EncodeTextureRows((const u8*) band->pixels, band->pitch, dst, width, height, y, numRows);
+	}
+
+	SDL_DestroySurface(band);
+	return true;
+}
+
+static bool ConvertAndUploadTexture(
+	C3DTextureCacheEntry* entry,
+	SDL_Surface* originalSurface,
+	bool isUI,
+	float scaleX,
+	float scaleY
+)
+{
+	C3D_Tex* tex = &entry->c3dTex;
+	SDL_Surface* converted = nullptr;
+	int scaledW, scaledH, width, height;
+
+	if (isUI) {
+		scaleX = std::min(scaleX, 1.0f);
+		scaleY = std::min(scaleY, 1.0f);
+		scaledW = static_cast<int>(originalSurface->w * scaleX);
+		scaledH = static_cast<int>(originalSurface->h * scaleY);
+		width = NearestPowerOfTwoClamp(scaledW);
+		height = NearestPowerOfTwoClamp(scaledH);
+	}
+	else {
+		converted = SDL_ConvertSurface(originalSurface, SDL_PIXELFORMAT_RGBA8888);
+		if (!converted) {
+			return false;
+		}
+		scaledW = width = converted->w;
+		scaledH = height = converted->h;
+	}
+
+	entry->uScale = static_cast<float>(scaledW) / (originalSurface->w * width);
+	entry->vScale = static_cast<float>(scaledH) / (originalSurface->h * height);
 
 	// The PICA200 cannot address mipmap levels smaller than 8x8, and
 	// C3D_TexGenerateMipmap leaves such levels untouched, so clamp the
@@ -264,33 +364,23 @@ static bool ConvertAndUploadTexture(C3D_Tex* tex, SDL_Surface* originalSurface, 
 	params.maxLevel = maxLevel;
 	params.type = GPU_TEX_2D;
 	if (!C3D_TexInitWithParams(tex, nullptr, params)) {
-		if (resized != originalSurface) {
-			SDL_DestroySurface(resized);
-		}
+		SDL_DestroySurface(converted);
 		return false;
 	}
-
-	uint8_t* tiledData = (uint8_t*) malloc(width * height * 4);
-	if (!tiledData) {
-		if (resized != originalSurface) {
-			SDL_DestroySurface(resized);
-		}
-		return false;
-	}
-
-	EncodeTextureLayout((const u8*) resized->pixels, tiledData, width, height);
-	if (resized != originalSurface) {
-		SDL_DestroySurface(resized);
-	}
-
-	C3D_TexUpload(tex, tiledData);
-	free(tiledData);
 
 	if (isUI) {
+		if (!EncodeScaledSurface(originalSurface, scaleX, scaleY, scaledW, scaledH, (u8*) tex->data, width, height)) {
+			C3D_TexDelete(tex);
+			return false;
+		}
+
 		C3D_TexSetFilter(tex, GPU_NEAREST, GPU_NEAREST);
 		C3D_TexSetWrap(tex, GPU_CLAMP_TO_EDGE, GPU_CLAMP_TO_EDGE);
 	}
 	else {
+		EncodeTextureRows((const u8*) converted->pixels, converted->pitch, (u8*) tex->data, width, height, 0, height);
+		SDL_DestroySurface(converted);
+
 		C3D_TexSetFilter(tex, GPU_LINEAR, GPU_LINEAR);
 		C3D_TexSetWrap(tex, GPU_REPEAT, GPU_REPEAT);
 		C3D_TexSetFilterMipmap(tex, GPU_LINEAR);
@@ -306,27 +396,19 @@ Uint32 Citro3DRenderer::GetTextureId(IDirect3DRMTexture* iTexture, bool isUI, fl
 	auto surface = static_cast<DirectDrawSurfaceImpl*>(texture->m_surface);
 	SDL_Surface* originalSurface = surface->m_surface;
 
-	int originalW = originalSurface->w;
-	int originalH = originalSurface->h;
+	float textureScaleX = scaleX * m_viewportTransform.scale * PixelScaleX();
+	float textureScaleY = scaleY * m_viewportTransform.scale;
 
 	for (Uint32 i = 0; i < m_textures.size(); ++i) {
 		auto& tex = m_textures[i];
 		if (tex.texture == texture) {
 			if (tex.version != texture->m_version) {
 				g_pendingTexDeletes.push_back(tex.c3dTex);
-				if (!ConvertAndUploadTexture(
-						&tex.c3dTex,
-						originalSurface,
-						isUI,
-						scaleX * m_viewportTransform.scale,
-						scaleY * m_viewportTransform.scale
-					)) {
+				if (!ConvertAndUploadTexture(&tex, originalSurface, isUI, textureScaleX, textureScaleY)) {
 					return NO_TEXTURE_ID;
 				}
 
 				tex.version = texture->m_version;
-				tex.width = NearestPowerOfTwoClamp(originalW * m_viewportTransform.scale);
-				tex.height = NearestPowerOfTwoClamp(originalH * m_viewportTransform.scale);
 			}
 			return i;
 		}
@@ -335,16 +417,8 @@ Uint32 Citro3DRenderer::GetTextureId(IDirect3DRMTexture* iTexture, bool isUI, fl
 	C3DTextureCacheEntry entry;
 	entry.texture = texture;
 	entry.version = texture->m_version;
-	entry.width = NearestPowerOfTwoClamp(originalW * m_viewportTransform.scale);
-	entry.height = NearestPowerOfTwoClamp(originalH * m_viewportTransform.scale);
 
-	if (!ConvertAndUploadTexture(
-			&entry.c3dTex,
-			originalSurface,
-			isUI,
-			scaleX * m_viewportTransform.scale,
-			scaleY * m_viewportTransform.scale
-		)) {
+	if (!ConvertAndUploadTexture(&entry, originalSurface, isUI, textureScaleX, textureScaleY)) {
 		return NO_TEXTURE_ID;
 	}
 
@@ -393,7 +467,12 @@ C3DMeshCacheEntry C3DUploadMesh(const MeshGroup& meshGroup)
 	}
 
 	size_t vertexBufferSize = vertexUploadBuffer.size() * sizeof(D3DRMVERTEX);
-	cache.vbo = linearAlloc(vertexBufferSize);
+	cache.vbo = vertexBufferSize ? linearAlloc(vertexBufferSize) : nullptr;
+	if (!cache.vbo) {
+		cache.vertexCount = 0;
+		return cache;
+	}
+
 	memcpy(cache.vbo, vertexUploadBuffer.data(), vertexBufferSize);
 	cache.vertexCount = vertexUploadBuffer.size();
 
@@ -424,7 +503,7 @@ Uint32 Citro3DRenderer::GetMeshId(IDirect3DRMMesh* mesh, const MeshGroup* meshGr
 	for (Uint32 i = 0; i < m_meshs.size(); ++i) {
 		auto& cache = m_meshs[i];
 		if (cache.meshGroup == meshGroup) {
-			if (cache.version != meshGroup->version) {
+			if (cache.version != meshGroup->version || !cache.vbo) {
 				if (cache.vbo) {
 					g_pendingBufferFrees.push_back(cache.vbo);
 				}
@@ -578,6 +657,9 @@ void Citro3DRenderer::SubmitDraw(
 	C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, uLoc_modelView, &modelView);
 
 	auto& mesh = m_meshs[meshId];
+	if (!mesh.vbo) {
+		return;
+	}
 
 	C3D_BufInfo* bufInfo = C3D_GetBufInfo();
 	BufInfo_Init(bufInfo);
@@ -672,8 +754,6 @@ void Citro3DRenderer::Draw2DImage(Uint32 textureId, const SDL_Rect& srcRect, con
 
 	SetMaterialAppearance(color, 0.0f, uLoc_meshColor, uLoc_shininess, texture ? &texture->c3dTex : nullptr);
 
-	float scale = m_viewportTransform.scale;
-
 	float x1 = static_cast<float>(dstRect.x);
 	float y1 = static_cast<float>(dstRect.y);
 	float x2 = x1 + static_cast<float>(dstRect.w);
@@ -685,10 +765,10 @@ void Citro3DRenderer::Draw2DImage(Uint32 textureId, const SDL_Rect& srcRect, con
 	float v1 = 0.0f;
 
 	if (texture) {
-		u0 = (srcRect.x * scale) / texture->width;
-		u1 = ((srcRect.x + srcRect.w) * scale) / texture->width;
-		v0 = (srcRect.y * scale) / texture->height;
-		v1 = ((srcRect.y + srcRect.h) * scale) / texture->height;
+		u0 = srcRect.x * texture->uScale;
+		u1 = (srcRect.x + srcRect.w) * texture->uScale;
+		v0 = srcRect.y * texture->vScale;
+		v1 = (srcRect.y + srcRect.h) * texture->vScale;
 	}
 
 	C3D_ImmDrawBegin(GPU_TRIANGLES);
@@ -726,10 +806,10 @@ void Citro3DRenderer::SetDither(bool dither)
 {
 }
 
-void Citro3DRenderer::Download(SDL_Surface* target)
+void Citro3DRenderer::Download(SDL_Surface* target, const SDL_Rect& rect)
 {
 	u16 width, height;
-	u8* fb = gfxGetFramebuffer(GFX_BOTTOM, GFX_LEFT, &width, &height);
+	u8* fb = gfxGetFramebuffer(m_topScreen ? GFX_TOP : GFX_BOTTOM, GFX_LEFT, &width, &height);
 	if (!fb) {
 		SDL_Log("Failed to get framebuffer");
 		return;
@@ -770,7 +850,9 @@ void Citro3DRenderer::Download(SDL_Surface* target)
 
 	SDL_DestroySurface(convertedSurface);
 
-	SDL_Rect srcRect = {0, 0, rotatedSurface->w, rotatedSurface->h};
+	SDL_Rect srcRect = ToWindowRect(rect);
+	srcRect.x *= PixelScaleX();
+	srcRect.w *= PixelScaleX();
 	SDL_Rect dstRect = {0, 0, target->w, target->h};
 	SDL_BlitSurfaceScaled(rotatedSurface, &srcRect, target, &dstRect, SDL_SCALEMODE_NEAREST);
 

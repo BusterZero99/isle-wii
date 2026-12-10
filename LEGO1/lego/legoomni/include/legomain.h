@@ -202,7 +202,7 @@ public:
 	void SetExit(MxBool p_exit) { m_exit = p_exit; }
 
 	MxResult StartActionIfInitialized(MxDSAction& p_dsAction) { return m_initialized ? Start(&p_dsAction) : SUCCESS; }
-	void SetInitialized(MxBool p_unk0x13c) { m_initialized = p_unk0x13c; }
+	void SetInitialized(MxBool p_initialized) { m_initialized = p_initialized; }
 
 	void CloseMainWindow()
 	{
@@ -219,6 +219,7 @@ public:
 	void SetVersion10(MxBool p_version10) { m_version10 = p_version10; }
 	MxBool IsVersion10() { return m_version10; }
 	LEGO1_EXPORT void LoadSiLoader();
+	LEGO1_EXPORT MxBool IsWorldLoading();
 
 	// SYNTHETIC: LEGO1 0x10058b30
 	// SYNTHETIC: BETA10 0x1008f8d0

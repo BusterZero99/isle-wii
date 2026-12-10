@@ -123,7 +123,13 @@ HRESULT DirectDrawImpl::CreateSurface(
 	if (width == 0 || height == 0) {
 		return DDERR_INVALIDPARAMS;
 	}
-	*lplpDDSurface = static_cast<IDirectDrawSurface*>(new DirectDrawSurfaceImpl(width, height, format));
+	auto* surface = new DirectDrawSurfaceImpl(width, height, format);
+	if (!surface->m_surface) {
+		surface->Release();
+		return DDERR_OUTOFMEMORY;
+	}
+
+	*lplpDDSurface = static_cast<IDirectDrawSurface*>(surface);
 	return DD_OK;
 }
 
@@ -353,5 +359,16 @@ HRESULT DirectDrawEnumerate(LPDDENUMCALLBACKA cb, void* context)
 HRESULT DirectDrawCreate(LPGUID lpGuid, LPDIRECTDRAW* lplpDD, IUnknown* pUnkOuter)
 {
 	*lplpDD = new DirectDrawImpl;
+	return DD_OK;
+}
+
+HRESULT DirectDrawImpl::GetFrameRect(LPRECT lpRect) const
+{
+	if (!DDRenderer) {
+		return DDERR_GENERIC;
+	}
+
+	SDL_Rect rect = DDRenderer->GetFrameRect();
+	*lpRect = {rect.x, rect.y, rect.x + rect.w, rect.y + rect.h};
 	return DD_OK;
 }

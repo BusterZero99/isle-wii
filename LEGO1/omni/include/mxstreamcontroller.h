@@ -62,18 +62,18 @@ public:
 
 	void AddSubscriber(MxDSSubscriber* p_subscriber);
 	void RemoveSubscriber(MxDSSubscriber* p_subscriber);
-	MxResult FUN_100c1800(MxDSAction* p_action, MxU32 p_val);
-	MxResult FUN_100c1a00(MxDSAction* p_action, MxU32 p_offset);
-	MxPresenter* FUN_100c1e70(MxDSAction& p_action);
-	MxResult FUN_100c1f00(MxDSAction* p_action);
+	MxResult AddNextActionDataStart(MxDSAction* p_action, MxU32 p_val);
+	MxResult AddStreamingAction(MxDSAction* p_action, MxU32 p_offset);
+	MxPresenter* GetOriginPresenter(MxDSAction& p_action);
+	MxResult SendDoneChunk(MxDSAction* p_action);
 	MxBool IsStoped(MxDSObject* p_obj);
 	MxResult InsertActionToList54(MxDSAction* p_action);
 	MxNextActionDataStart* FindNextActionDataStartFromStreamingAction(MxDSStreamingAction* p_action);
 
 	MxAtomId& GetAtom() { return m_atom; }
 	MxStreamProvider* GetProvider() { return m_provider; }
-	MxDSObjectList& GetUnk0x3c() { return m_unk0x3c; }
-	MxDSObjectList& GetUnk0x54() { return m_unk0x54; }
+	MxDSObjectList& GetStreamingActions() { return m_streamingActions; }
+	MxDSObjectList& GetPendingActions() { return m_pendingActions; }
 	MxDSSubscriberList& GetSubscriberList() { return m_subscribers; }
 
 protected:
@@ -82,9 +82,9 @@ protected:
 	MxStreamProvider* m_provider;               // 0x28
 	undefined4* m_unk0x2c;                      // 0x2c
 	MxDSSubscriberList m_subscribers;           // 0x30
-	MxDSObjectList m_unk0x3c;                   // 0x3c
+	MxDSObjectList m_streamingActions;          // 0x3c
 	MxNextActionDataStartList m_nextActionList; // 0x48
-	MxDSObjectList m_unk0x54;                   // 0x54
+	MxDSObjectList m_pendingActions;            // 0x54
 	MxDSAction* m_action0x60;                   // 0x60
 };
 

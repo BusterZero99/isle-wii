@@ -290,9 +290,7 @@ IsleApp::IsleApp()
 IsleApp::~IsleApp()
 {
 	if (LegoOmni::GetInstance()) {
-		if (m_gameStarted) {
-			Close();
-		}
+		Close();
 		MxOmni::DestroyInstance();
 	}
 
@@ -307,7 +305,7 @@ IsleApp::~IsleApp()
 void IsleApp::Close()
 {
 	MxDSAction ds;
-	ds.SetUnknown24(-2);
+	ds.SetInstance(-2);
 
 	if (Lego()) {
 		GameState()->Save(0);
@@ -393,6 +391,7 @@ void IsleApp::SetupVideoFlags(
 static void ShowFatalError(const char* p_message)
 {
 	if (g_isle) {
+		MxOmni::DestroyInstance();
 		delete g_isle;
 		g_isle = NULL;
 	}
@@ -404,6 +403,20 @@ static void ShowFatalError(const char* p_message)
 		window = NULL;
 	}
 	Any_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "LEGO® Island Error", p_message, NULL);
+}
+
+static void FinishLoadingWorlds()
+{
+	if (!Lego() || !Lego()->IsWorldLoading()) {
+		return;
+	}
+
+	Lego()->Resume();
+
+	do {
+		Timer()->GetRealTime();
+		TickleManager()->Tickle();
+	} while (Lego()->IsWorldLoading());
 }
 
 static void ShowStartupError()
@@ -664,6 +677,7 @@ SDL_AppResult SDL_AppEvent(void* appstate, SDL_Event* event)
 	case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
 	case SDL_EVENT_QUIT:
 		if (!g_closed) {
+			FinishLoadingWorlds();
 			delete g_isle;
 			g_isle = NULL;
 			g_closed = TRUE;
@@ -1464,6 +1478,9 @@ bool IsleApp::LoadConfig()
 #ifdef __EMSCRIPTEN__
 	Emscripten_SetupDefaultConfigOverrides(dict);
 #endif
+#ifdef __3DS__
+	N3DS_ApplyConfig(dict);
+#endif
 #ifdef IOS
 	// [library:config]
 	// iOS relocates both the app bundle and the data container on every app update,
@@ -1634,7 +1651,7 @@ inline bool IsleApp::Tick()
 		}
 
 		ds.SetAtomId(stream->GetAtom());
-		ds.SetUnknown24(-1);
+		ds.SetInstance(-1);
 		ds.SetObjectId(0);
 		VideoManager()->EnableFullScreenMovie(TRUE, TRUE);
 
@@ -1645,7 +1662,7 @@ inline bool IsleApp::Tick()
 	}
 	else {
 		ds.SetAtomId(stream->GetAtom());
-		ds.SetUnknown24(-1);
+		ds.SetInstance(-1);
 		ds.SetObjectId(0);
 		if (Start(&ds) != SUCCESS) {
 			SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "Failed to open ISLE.si: Failed to start initial action");

@@ -26,7 +26,7 @@ LegoLocomotionAnimPresenter* m_disAnimP = NULL;
 MxS32 g_hitCounter = 0;
 
 // GLOBAL: LEGO1 0x10104c18
-Mx3DPointFloat g_unk0x10104c18 = Mx3DPointFloat(0.0f, 2.5f, 0.0f);
+Mx3DPointFloat g_positionOffset = Mx3DPointFloat(0.0f, 2.5f, 0.0f);
 
 // FUNCTION: LEGO1 0x1002a500
 // FUNCTION: BETA10 0x10080908
@@ -104,7 +104,7 @@ MxU32 LegoExtraActor::StepState(float p_time, Matrix4& p_transform)
 		else {
 			m_actorState = c_initial;
 			m_scheduledTime = 0.0f;
-			positionRef -= g_unk0x10104c18;
+			positionRef -= g_positionOffset;
 			m_roi->SetLocal2World(p_transform);
 			return TRUE;
 		}
@@ -156,11 +156,11 @@ MxResult LegoExtraActor::SwitchDirection()
 		m_boundary = (LegoPathBoundary*) m_destEdge->m_faceA;
 	}
 
-	assert(m_destEdge && m_boundary);
-
 	if (!m_boundary) {
 		m_boundary = oldEdge;
 	}
+
+	assert(m_destEdge && m_boundary);
 
 	LegoPathActor::CalculateSpline();
 	return SUCCESS;
@@ -251,7 +251,9 @@ MxResult LegoExtraActor::HitActor(LegoPathActor* p_actor, MxBool p_bool)
 					EmitGameEvent(e_hitActor);
 				}
 				m_scheduledTime = Timer()->GetTime() + m_disAnim->GetDuration();
-				m_prevWorldSpeed = GetWorldSpeed();
+				if (!m_animationAtCurrentBoundary) {
+					m_prevWorldSpeed = GetWorldSpeed();
+				}
 				VTable0xc4();
 				SetWorldSpeed(0);
 				m_reassemblyAnimation = e_disassemble;
@@ -271,7 +273,7 @@ MxResult LegoExtraActor::HitActor(LegoPathActor* p_actor, MxBool p_bool)
 			Mx3DPointFloat dir = p_actor->GetWorldDirection();
 			MxMatrix matrix3 = MxMatrix(roi->GetLocal2World());
 			Vector3 positionRef(matrix3[3]);
-			positionRef += g_unk0x10104c18;
+			positionRef += g_positionOffset;
 			roi->SetLocal2World(matrix3);
 
 			float dotX = dir.Dot(dir, Mx3DPointFloat(1.0f, 0, 0));
@@ -363,7 +365,9 @@ void LegoExtraActor::Animate(float p_time)
 		if (m_scheduledTime < p_time) {
 			m_reassemblyAnimation = e_none;
 			m_actorState = c_initial;
-			SetWorldSpeed(m_prevWorldSpeed);
+			if (!m_animationAtCurrentBoundary) {
+				SetWorldSpeed(m_prevWorldSpeed);
+			}
 			m_roi->SetLocal2World(m_localBeforeHit);
 			m_transformTime = p_time;
 			break;
@@ -408,6 +412,11 @@ void LegoExtraActor::ApplyTransform(Matrix4& p_transform)
 // FUNCTION: LEGO1 0x1002b5f0
 void LegoExtraActor::SetWorldSpeed(MxFloat p_worldSpeed)
 {
+	if (m_reassemblyAnimation != e_none) {
+		m_prevWorldSpeed = p_worldSpeed;
+		return;
+	}
+
 	if (m_curAnim == 0 && p_worldSpeed > 0) {
 		VTable0xc4();
 	}
@@ -552,6 +561,11 @@ inline MxU32 LegoExtraActor::CheckPresenterAndActorIntersections(
 
 void LegoExtraActor::ClearMaps()
 {
+	if (m_reassemblyAnimation != e_none) {
+		m_reassemblyAnimation = e_none;
+		m_actorState = c_initial;
+	}
+
 	delete m_assAnim;
 	m_assAnim = NULL;
 	delete m_disAnim;
