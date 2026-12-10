@@ -29,7 +29,7 @@ We are actively working to support more platforms. If you have experience with a
 
 **An existing copy of LEGO Island is required to use this project.**
 
-The [guided installer](https://isledecomp.github.io/isle-portable/) walks you through the installation on every supported platform, step by step, using the builds from the [Releases tab](https://github.com/isledecomp/isle-portable/releases/tag/continuous). These are continuous builds of the latest `master`, so an occasional regression is possible; if something does not work for you, please [open an issue](https://github.com/isledecomp/isle-portable/issues). Developers can also build the project from source, see below.
+The [guided installer](https://busterzero99.github.io/isle-wii/) walks you through the installation on every supported platform, step by step, using the builds from the [Releases tab](https://github.com/isledecomp/isle-portable/releases/tag/continuous). These are continuous builds of the latest `master`, so an occasional regression is possible; if something does not work for you, please [open an issue](https://github.com/isledecomp/isle-portable/issues). Developers can also build the project from source, see below.
 
 The installer's source lives in [`installer/`](/installer) and is deployed to GitHub Pages from `master`.
 
