@@ -257,8 +257,12 @@ jobs:
         if: ${{ matrix.wii }}
         run: |
           cd build
-          mkdir dist
-          mv boot.dol dist/boot.dol
+          test -f boot.dol
+          mkdir -p dist/apps/isle dist
+          cp boot.dol dist/boot.dol
+          cp boot.dol dist/apps/isle/boot.dol
+          cp ../packaging/wii/meta.xml dist/apps/isle/meta.xml
+          cp ../packaging/wii/icon.png dist/apps/isle/icon.png
 
       - name: Package (Vita)
         if: ${{ matrix.vita }}
@@ -292,6 +296,7 @@ jobs:
             build/dist/*.apk
             build/dist/*.vpk
             build/dist/*.dol
+            build/dist/apps/isle/**
 
   freebsd:
     name: 'FreeBSD'

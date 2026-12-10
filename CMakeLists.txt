@@ -1110,78 +1110,30 @@ if(EMSCRIPTEN)
 endif()
 
 if(WII)
-  find_program(ELF2DOL NAMES elf2dol)
-
-  if(ELF2DOL)
-    add_custom_command(
-      OUTPUT "boot.dol"
-      COMMAND "${ELF2DOL}"
-        "$<TARGET_FILE:isle>"
-        "$<TARGET_FILE_DIR:isle>/boot.dol"
-      DEPENDS isle
-      COMMENT "Building Wii DOL executable target boot.dol"
-      VERBATIM
-    )
-
-    add_custom_target(wii-dol
-      ALL
-      DEPENDS "${CMAKE_BINARY_DIR}/boot.dol"
-      COMMENT "Build Wii boot.dol from ELF"
-    )
-  endif()
-endif()
-
-add_subdirectory(packaging)
-
-set(CPACK_PACKAGE_DIRECTORY "dist")
-set(CPACK_PACKAGE_FILE_NAME "isle-${PROJECT_VERSION}-${ISLE_PACKAGE_NAME}")
-if(NINTENDO_3DS)
-  find_program(BANNERTOOL bannertool)
-  find_program(MAKEROM makerom)
-
-  ctr_generate_smdh(isle.smdh
-    NAME "LEGO Island"
-    TITLE "LEGO Island"
-    DESCRIPTION "LEGO Island for the Nintendo 3DS"
-    AUTHOR "isledecomp/isle-portable"
-    VERSION "${PROJECT_VERSION}"
-    ICON "${CMAKE_SOURCE_DIR}/packaging/3ds/icon.png"
+  find_program(ELF2DOL
+    NAMES elf2dol powerpc-eabi-elf2dol
+    HINTS
+      "$ENV{DEVKITPPC}/bin"
+      "$ENV{DEVKITPRO}/tools/bin"
+    REQUIRED
   )
 
-  ctr_create_3dsx(isle SMDH isle.smdh)
-  if(BANNERTOOL AND MAKEROM)
-    add_custom_command(
-      OUTPUT "isle.bnr"
-      COMMAND "${BANNERTOOL}" makebanner
-        -i "${CMAKE_SOURCE_DIR}/packaging/3ds/banner.png"
-        -a "${CMAKE_SOURCE_DIR}/packaging/3ds/banner.wav"
-        -o "isle.bnr"
-      DEPENDS "${CMAKE_SOURCE_DIR}/packaging/3ds/banner.png" "${CMAKE_SOURCE_DIR}/packaging/3ds/banner.wav"
-      VERBATIM
-    )
+  set(WII_DOL_OUTPUT "${CMAKE_BINARY_DIR}/boot.dol")
+  add_custom_command(
+    OUTPUT "${WII_DOL_OUTPUT}"
+    COMMAND "${ELF2DOL}"
+      "$<TARGET_FILE:isle>"
+      "${WII_DOL_OUTPUT}"
+    DEPENDS isle
+    COMMENT "Building Wii DOL executable boot.dol"
+    VERBATIM
+  )
 
-    add_custom_command(
-      OUTPUT "isle.cia"
-      COMMAND "${MAKEROM}"
-        -f cia
-        -exefslogo
-        -o "isle.cia"
-        -rsf "${CMAKE_SOURCE_DIR}/packaging/3ds/template.rsf"
-        -major "${CMAKE_PROJECT_VERSION_MAJOR}"
-        -minor "${CMAKE_PROJECT_VERSION_MINOR}"
-        -micro 0
-        -icon "isle.smdh"
-        -banner "isle.bnr"
-        -elf "isle.elf"
-      DEPENDS "${CMAKE_SOURCE_DIR}/packaging/3ds/template.rsf" "isle.smdh" "isle.bnr"
-      COMMENT "Building CIA executable target isle.cia"
-      VERBATIM
-    )
-
-    add_custom_target("isle_cia" ALL DEPENDS "isle.cia" isle)
-    install(FILES "$<TARGET_FILE_DIR:isle>/isle.cia" DESTINATION "${CMAKE_INSTALL_BINDIR}")
-  endif()
-  install(FILES "$<TARGET_FILE_DIR:isle>/isle.3dsx" DESTINATION "${CMAKE_INSTALL_BINDIR}")
+  add_custom_target(wii-dol
+    ALL
+    DEPENDS "${WII_DOL_OUTPUT}"
+    COMMENT "Build Wii boot.dol from the isle ELF executable"
+  )
 endif()
 if(NINTENDO_SWITCH)
   find_program(NACPTOOL NAMES nacptool)
