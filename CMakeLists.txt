@@ -820,6 +820,18 @@ if (ISLE_BUILD_APP)
       ISLE/3ds/apthooks.cpp
       ISLE/3ds/config.cpp
     )
+
+    if(COMMAND add_3dsx_target)
+      add_3dsx_target(isle)
+    else()
+      message(FATAL_ERROR "Nintendo 3DS build is missing devkitPro's add_3dsx_target command")
+    endif()
+
+    if(COMMAND add_cia_target)
+      add_cia_target(isle)
+    else()
+      message(WARNING "Nintendo 3DS build is missing devkitPro's add_cia_target command; CIA packaging will be unavailable")
+    endif()
   endif()
   if(NINTENDO_SWITCH)
     target_sources(isle PRIVATE

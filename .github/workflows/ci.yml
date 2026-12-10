@@ -96,6 +96,15 @@ jobs:
             libxcursor-dev libwayland-dev libxkbcommon-dev wayland-protocols libgl1-mesa-dev qt6-base-dev \
             libasound2-dev qt6-xdgdesktopportal-platformtheme libxss-dev libxtst-dev
 
+      - name: Install Wii host dependencies (apt-get)
+        if: ${{ matrix.wii }}
+        run: |
+          apt-get update
+          apt-get install -y \
+            libx11-dev libxext-dev libxrandr-dev libxrender-dev libxfixes-dev libxi-dev libxinerama-dev \
+            libxcursor-dev libwayland-dev libxkbcommon-dev wayland-protocols libegl1-mesa-dev \
+            libgl1-mesa-dev libgbm-dev libasound2-dev
+
       - name: Get CMake and Ninja (macOS)
         if: ${{ matrix.get-cmake }}
         uses: lukka/get-cmake@latest
@@ -261,9 +270,20 @@ jobs:
         if: ${{ matrix.n3ds }}
         run: |
           cd build
-          mkdir dist
-          mv *.3dsx dist/
-          mv *.cia dist/
+          mkdir -p dist
+
+          find . -type f -name '*.3dsx' -exec cp -v {} dist/ \;
+          find . -type f -name '*.cia' -exec cp -v {} dist/ \;
+
+          test -n "$(find dist -maxdepth 1 -type f -name '*.3dsx' -print -quit)" || {
+            echo "No 3DSX executable was produced"
+            find . -maxdepth 3 -type f | sort
+            exit 1
+          }
+
+          test -n "$(find dist -maxdepth 1 -type f -name '*.cia' -print -quit)" || {
+            echo "Warning: No CIA package was produced"
+          }
 
       - name: Package (Switch)
         if: ${{ matrix.nx }}

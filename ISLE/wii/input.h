@@ -5,13 +5,9 @@
 
 #ifdef __cplusplus
 extern "C" {
-#endif
-
-void WII_InputInit(void);
-void WII_InputShutdown(void);
-void WII_InputPoll(void);
-
-#ifdef __cplusplus
+	void WII_InputInit(void);
+	void WII_InputShutdown(void);
+	void WII_InputPoll(void);
 }
 #endif
 
