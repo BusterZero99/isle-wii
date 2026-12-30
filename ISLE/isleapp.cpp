@@ -452,7 +452,6 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char** argv)
 	SDL_SetHint("SDL_HINT_RENDER_DRIVER", "software");
 	SDL_SetHint("SDL_HINT_VIDEO_X11_FORCE_EGL", "0");
 	SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
-	SDL_SetHint(SDL_HINT_GAMECONTROLLER_ALLOW_BACKGROUND_EVENTS, "1");
 	SDL_SetHint(SDL_HINT_AUDIO_DEVICE_STREAM_ROLE, "game");
 #endif
 #ifdef __DJGPP__
