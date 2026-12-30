@@ -1,6 +1,5 @@
 cmake_minimum_required(VERSION 3.25...4.0 FATAL_ERROR)
 
-# The Wii toolchain must be selected before project() enables C and C++.
 if (WII)
   set(CMAKE_TOOLCHAIN_FILE "$ENV{DEVKITPPC}/share/devkitppc.cmake" CACHE PATH "toolchain file")
 endif()
