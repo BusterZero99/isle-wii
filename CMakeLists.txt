@@ -1,7 +1,10 @@
 cmake_minimum_required(VERSION 3.25...4.0 FATAL_ERROR)
 
 if (WII)
-  set(CMAKE_TOOLCHAIN_FILE "$ENV{DEVKITPPC}/share/devkitppc.cmake" CACHE PATH "toolchain file")
+  set(_WII_TOOLCHAIN_FILE "${CMAKE_CURRENT_LIST_DIR}/CMake/devkitppc-toolchain.cmake")
+  if (NOT DEFINED CMAKE_TOOLCHAIN_FILE OR NOT EXISTS "${CMAKE_TOOLCHAIN_FILE}")
+    set(CMAKE_TOOLCHAIN_FILE "${_WII_TOOLCHAIN_FILE}" CACHE FILEPATH "Wii toolchain file" FORCE)
+  endif()
 endif()
 
 project(isle LANGUAGES CXX C VERSION 0.1)
